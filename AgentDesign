@@ -1,0 +1,63 @@
+Phase 1: 职能流水线协作 (Functional Pipeline)
+核心目标： 在本地环境中，搭建一个由多个专职 Agent 组成的流水线，跑通从“数据采集 -> 信号生成 -> 风控挑战 -> 模拟执行”的完整闭环。
+
+1. 架构设计 (Agent 角色定义)
+Data Miner Agent (嗅探者): 持续监控链上异动（如 Whale Alert）、社交媒体情绪或特定的量化因子库。
+
+Alpha Brain Agent (大脑): 挂载向量数据库（RAG），接收 Miner 的数据，结合历史回测逻辑，输出买卖意图（如：以 5% 的仓位做多 ETH）。
+
+Red Team Agent (风控挑战者): 核心！它接收 Brain 的意图，并基于滑点模型、黑天鹅历史库和最大回撤限制，进行“对抗性审查”。如果风险超标，直接打回或修改参数。
+
+Execution Agent (执行手): 拿到风控通过的指令，寻找最优路径（如 DEX 路由优化）并输出具体的 Transaction Payload。
+
+2. Phase 1 技术栈
+AI 与 Agent 编排：
+
+LangGraph (Python)： 强烈推荐。它基于状态图（State Graph），天然适合构建这种带环的、需要多步审查和回滚的复杂工作流，比 LangChain 基础版稳定得多。
+
+模型选择： 复杂推理（如风控审查）调用 GPT-4o 或 Claude 3.5 Sonnet API；简单的数据解析（如 Miner）部署本地开源模型（如 Llama-3-8B 或 DeepSeek-Coder）以降低延迟。
+
+基础设施：
+
+向量数据库： Milvus 或 Qdrant（用于存储研报和历史策略库，支撑 RAG）。
+
+后端服务： Go (Golang) + go-chi 框架。使用高并发语言来处理数据流和模拟撮合引擎，能极大降低各个 Agent 之间通信的延迟。
+
+3. 里程碑 (Milestones)
+M1 (第 1-2 周): 搭建 LangGraph 骨架，定义全局 State，完成 Miner 和 Brain 两个 Agent 的基础流转，能够打印出初步的交易信号。
+
+M2 (第 3-4 周): 接入 Milvus，完善 RAG 检索机制；加入 Red Team Agent，引入基于硬性规则和 LLM 判断的混合风控机制。
+
+M3 (第 5 周): 对接模拟盘或测试网，Execution Agent 能够将通过风控的指令转化为实际的（模拟）链上 Tx。
+
+Phase 2: 多 Agent 黑暗森林博弈 (ZK Dark Pool)
+核心目标： 引入多个彼此隔离的 Phase 1 系统（代表不同机构），引入 ZK 证书机制，搭建一个批量拍卖（Batch Auction）暗池，实现真正的 MEV 博弈与流动性争夺。
+
+1. 架构设计 (暗池与博弈机制)
+分布式 Alpha 节点： 运行 3-5 个不同的本地节点，每个节点注入不同的“私有数据”（制造信息不对称）。
+
+ZK 证书颁发中心 (ZK-Cert Issuer)： 节点需要定时向系统提交 EZKL 证明，证明其底层风控模型合规，换取“入场券”。
+
+加密意图内存池 (Encrypted Mempool)： 节点不广播明文订单，而是将带签名的交易意图发送至核心后端。
+
+统一价格撮合引擎 (Batch Clearing Engine)： 后端积攒一定时间（如 500ms）内的所有意图，采用博弈论中的统一价格拍卖（Uniform Price Auction）计算最优公允价格和流动性分配。
+
+2. Phase 2 技术栈 (硬核跨界)
+密码学与 ZK：
+
+EZKL： 将 Python 编写的风控模型/策略边界导出为 ONNX 格式，使用 EZKL 编译为零知识证明电路。
+
+高性能核心后端 (The Dark Pool)：
+
+Go 或 Rust： 纯 Python 已经无法支撑 Phase 2。需要用高性能语言重写一个极简的内存池（Mempool）和批量撮合引擎，利用 Goroutines 或 Rust 的异步机制处理高频的并发订单和签名验证。
+
+智能合约 (可选)：
+
+Solidity / Foundry： 如果要在以太坊 L2 上实现最终的清算和 ZK 证书验证，需要编写一套验证合约。
+
+3. 里程碑 (Milestones)
+M4 (第 6-7 周): 跑通 EZKL 链路。写一个最简单的线性回归模型作为“风控基线”，生成 ZK Proof，并在本地验证通过。
+
+M5 (第 8-10 周): 开发基于 Go/Rust 的中央暗池后端，实现加密意图的接收、签名验证以及基于 Batch Auction 的核心撮合算法。
+
+M6 (第 11-12 周): 系统联调。启动多个本地 Agent 节点，向暗池注入存在利益冲突的交易指令，观察系统的流动性分配是否符合博弈论均衡预期。
