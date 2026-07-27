@@ -1,0 +1,82 @@
+# Python bytecode and tool caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Test and coverage output
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+test-results/
+pytest-report*.xml
+
+# Packaging and build output
+build/
+dist/
+*.egg-info/
+*.whl
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keystore*/
+wallet*/
+
+# Databases and runtime state
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# EZKL / PyTorch generated artifacts
+/zk_artifacts/
+*.onnx
+*.compiled
+*.pt
+*.pth
+*.ckpt
+*.srs
+proof*.json
+witness*.json
+calibration*.json
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Frontend dependencies and generated assets
+node_modules/
+.next/
+.nuxt/
+.svelte-kit/
+.vite/
+frontend/dist/
+frontend/build/
+web/dist/
+web/build/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini

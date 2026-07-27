@@ -1,0 +1,44 @@
+# ZK model — branchless Bollinger Band (torch.jit / torch.export)
+torch>=2.2.0
+
+# ZK proof pipeline
+ezkl>=23.0.0
+onnx>=1.16.0
+
+# Core agent orchestration
+langgraph>=0.2.0
+langchain>=0.3.0
+langchain-core>=0.3.0
+
+# Exchange connectivity
+ccxt>=4.3.0
+
+# Data processing & technical analysis
+pandas>=2.2.0
+numpy>=1.26.0
+pandas-ta>=0.3.14b         # Pure-Python TA (no C build needed)
+# TA-Lib>=0.4.28            # Uncomment if TA-Lib C library is installed
+
+# Config & validation
+python-dotenv>=1.0.0
+pydantic>=2.7.0
+
+# Async support
+aiohttp>=3.9.0
+asyncio-throttle>=1.0.2
+
+# Logging & observability
+structlog>=24.1.0
+
+# Layer 3 — Stealth dispatcher
+web3>=7.0.0
+eth-account>=0.13.0
+
+# Layer 2 — CoW execution layer + persistence
+fastapi>=0.111.0
+sqlalchemy>=2.0.0
+aiosqlite>=0.19.0
+uvicorn[standard]>=0.29.0
+polars>=0.20.0
+scipy>=1.13.0
+httpx>=0.27.0
