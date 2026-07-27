@@ -6,8 +6,7 @@ Run: pytest tests/layer1/test_witness.py -v
 
 from __future__ import annotations
 
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -18,9 +17,12 @@ from src.privacy.witness_generator import (
     _commit_decision,
     _commit_prices,
     _commit_witness,
+    _normalise_signal_reason,
+    _reason_digest,
     generate_witness,
     witness_to_field_elements,
 )
+from src.privacy.proof_provider import FixtureProofProvider
 
 
 def _sample_kwargs(**overrides) -> dict:
@@ -66,11 +68,9 @@ def _recompute_witness_hash(witness: dict) -> str:
 @pytest.fixture(autouse=True)
 def _isolate_unit_tests_from_ezkl(monkeypatch):
     """Orchestrator unit tests must not invoke the platform-dependent prover."""
-    manager = MagicMock()
-    manager.gen_zk_proof.return_value = Path(__file__)
     monkeypatch.setattr(
-        "src.agents.orchestrator._get_ezkl_manager",
-        lambda *_args, **_kwargs: manager,
+        "src.agents.orchestrator.get_proof_provider",
+        lambda: FixtureProofProvider(),
     )
 
 
@@ -118,6 +118,38 @@ class TestPoseidonCommitments:
         integer_prices = [65_000, 65_010, 65_020]
         float_prices = [65_000.0, 65_010.0, 65_020.0]
         assert _commit_prices(integer_prices) == _commit_prices(float_prices)
+
+    def test_reason_normalisation_is_stable(self):
+        first = "  Price   BELOW\nLower Band  "
+        second = "price below lower band"
+        assert _normalise_signal_reason(first) == second
+        assert _reason_digest(first) == _reason_digest(second)
+
+    def test_free_text_reason_is_not_stored_as_public_plaintext(self):
+        secret_text = "deterministic display text, not public reasoning"
+        witness = generate_witness(**_sample_kwargs(signal_reason=secret_text))
+        snapshot = witness["market_snapshot"]
+        assert "signal_reason" not in snapshot
+        assert secret_text not in str(snapshot)
+        assert snapshot["signal_reason_digest"] == _reason_digest(secret_text)
+
+    def test_reason_code_change_updates_witness_commitment(self):
+        with patch("src.privacy.witness_generator.time.time", return_value=1_700_000_000.0):
+            first = generate_witness(
+                **_sample_kwargs(reason_code="BB_PRICE_BELOW_LOWER")
+            )
+            second = generate_witness(
+                **_sample_kwargs(reason_code="RISK_OVERRIDE_APPROVED")
+            )
+        assert first["witness_hash"] != second["witness_hash"]
+
+    def test_evidence_reference_tampering_updates_witness_commitment(self):
+        with patch("src.privacy.witness_generator.time.time", return_value=1_700_000_000.0):
+            first = generate_witness(**_sample_kwargs())
+            second = generate_witness(
+                **_sample_kwargs(evidence_refs=["tampered.reference"])
+            )
+        assert first["witness_hash"] != second["witness_hash"]
 
 
 class TestGenerateWitness:
@@ -281,6 +313,16 @@ class TestOrchestratorWitnessIntegration:
             result["final_order"]["witness_hash"]
             == result["witness"]["witness_hash"]
         )
+
+    def test_private_reason_text_is_absent_from_receipt_and_public_witness(self):
+        from src.agents.orchestrator import orchestrator
+
+        state = self._make_state("BUY")
+        private_text = "PRIVATE_REASON_TEXT_MUST_NOT_LEAK"
+        state["signal_reason"] = private_text
+        result = orchestrator(state)
+        assert private_text not in str(result["witness"])
+        assert private_text not in str(result["final_order"]["proof_receipt"])
 
     def test_no_witness_on_hold(self):
         from src.agents.orchestrator import orchestrator

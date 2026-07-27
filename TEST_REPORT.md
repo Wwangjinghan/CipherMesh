@@ -1,23 +1,165 @@
-# CipherMesh 测试基线报告
+# CipherMesh 阶段二测试与工程基线报告
 
 更新时间：2026-07-27
-适用范围：当前工作区 `F:\CipherMesh`
 
-## 1. 结论
+## 1. Git 基线
 
-当前工程已经恢复可收集、可重复运行的非 EZKL 基线：
+阶段一基线已固化：
 
-- `pytest --collect-only`：成功收集 144 项，无收集错误。
-- 非 EZKL 基础测试：134 项全部通过。
-- Poseidon v2 Witness 聚焦测试：35 项全部通过。
-- 完整测试：134 项通过；EZKL 集成路径出现 3 个错误，并引发 7 个后续连锁失败。
+```text
+commit 6f0c162
+test: establish non-ezkl baseline
 
-旧报告中的 SHA-256 Witness 通过数量已删除，因为它无法由当前
-Poseidon v2 代码复现。
+tag baseline-non-ezkl-v1
+```
 
-## 2. 测试环境
+提交前执行了 `git status`、`git diff`、`git diff --check`、忽略文件检查
+和敏感文件名/内容扫描。`.env`、私钥、数据库、缓存、EZKL/PyTorch 大型
+制品均未进入提交。
 
-| 组件 | 实际版本 |
+## 2. Provider 架构
+
+统一 contract 位于 `src/privacy/proof_provider.py`：
+
+- `ProofRequest`
+- `ProofReceipt`
+- `VerificationContext`
+- `VerificationResult`
+- `ProviderHealth`
+- `ProofProvider`
+- `ProofProviderError`
+
+业务层只依赖上述 contract，不直接依赖 EZKL、PyO3 或 Rust 异常。
+
+### EZKLProofProvider
+
+封装现有 `EzklManager`，未修改量化、calibration、decomposition 或电路参数。
+
+当前运行时实测：
+
+```text
+pyo3_runtime.PanicException
+  -> BaseException
+  -> object
+```
+
+它不继承 `Exception`。适配层仅对
+`module=pyo3_runtime, name=PanicException` 做精确转换，其他
+`BaseException`（包括 `KeyboardInterrupt` 和 `SystemExit`）原样重新抛出。
+
+EZKL panic 被转换为：
+
+```text
+provider=ezkl
+error_code=EZKL_PANIC
+metadata.process_reusable=false
+```
+
+真实 EZKL 后续应放入独立 worker/subprocess。本阶段没有实现 worker。
+
+### FixtureProofProvider
+
+用于 test/CI 和普通 E2E。固定 fixtures：
+
+- `src/privacy/fixtures/valid_v1.json`
+- `src/privacy/fixtures/invalid_v1.json`
+
+Fixture 包含版本、用途说明、算法和 proof digest。Provider 使用规范化字段
+生成测试专用认证值，并校验：
+
+- proof 正文及 digest
+- public inputs
+- witness commitment
+- task/order ID
+- nonce 与 nonce replay
+- model/circuit version
+- created/expiry binding
+
+因此它不是无条件返回 `True` 的 Mock。
+
+### MockProofProvider
+
+仅 development 允许，receipt 和 verification metadata 均标记：
+
+```text
+mock=true
+security=none
+```
+
+它不参与安全性验收。
+
+## 3. Provider 选择与 fail-closed
+
+环境变量：
+
+```text
+APP_ENV=development|test|production
+PROOF_PROVIDER=ezkl|fixture|mock
+ZK_WORK_DIR=...
+```
+
+允许矩阵：
+
+| APP_ENV | 允许 Provider |
+|---|---|
+| development | ezkl、fixture、mock |
+| test | ezkl、fixture |
+| production | ezkl |
+
+Production 行为：
+
+- Mock：`PROVIDER_FORBIDDEN`
+- Fixture：`PROVIDER_FORBIDDEN`
+- 未显式配置 `ZK_WORK_DIR`：`EZKL_CONFIG_MISSING`
+- EZKL 制品缺失：`PROVIDER_UNHEALTHY`
+- proof/binding 缺失：HTTP 422
+- proof 无效、过期、重放或绑定不匹配：HTTP 403
+- provider 配置错误：HTTP 503 或应用 startup 失败
+
+Layer 2 已删除“没有 ZK 配置就跳过验证”的路径。Layer 1 生成 proof 失败时
+也不会发出无 proof 订单。
+
+## 4. Witness reason 边界
+
+Witness 公开结构不再保存自由文本 `signal_reason`，而是保存：
+
+- `reason_code`：稳定的机器可验证标识。
+- `evidence_refs`：规范化、排序后的证据引用。
+- `signal_reason_digest`：NFKC、空白归一化、casefold 后文本的 Poseidon 摘要。
+
+自由文本不进入 public Witness、public inputs 或 Proof Receipt。
+
+当前 Alpha 的 `signal_reason` 来自确定性布林带策略，因此订单本地
+`meta.signal_reason` 暂时保留用于开发显示。未来接入 LLM 时，该字段必须
+视为私有展示数据，不允许放入公开 receipt、proof input 或日志，也不保存或
+要求 Chain-of-Thought。
+
+## 5. E2E 顺序依赖处理
+
+原 class 共享状态已删除：
+
+- `_proofs`
+- `_intents`
+- `_batch_result`
+- `_mixed`
+- `_net`
+
+当前 E2E 使用函数级 fixtures/factories：
+
+- `fixture_provider`
+- `intent_factory`
+- `valid_intents`
+- `batch_result`
+- `stealth_bundle`
+
+每个数据库测试使用独立 `tmp_path` 数据库；碎单与噪音使用固定随机种子；
+dispatch 时间使用历史基准时间，不产生真实等待。
+
+每项测试可以单独运行，也已用逆序节点组合验证。
+
+## 6. 测试环境
+
+| 组件 | 版本 |
 |---|---|
 | OS | Windows 11 `10.0.26200` |
 | Python | 3.13.7 |
@@ -29,218 +171,132 @@ Poseidon v2 代码复现。
 | FastAPI | 0.136.0 |
 | SQLAlchemy | 2.0.43 |
 
-项目当前没有 `pytest.ini`、`pyproject.toml`、`tox.ini` 或 `conftest.py`；
-测试分类通过显式路径完成。
+## 7. 实际命令与结果
 
-## 3. 实际执行命令与结果
-
-### 3.1 测试收集
+### 收集
 
 ```powershell
 pytest --collect-only -q -p no:cacheprovider
 ```
 
-结果：
-
 ```text
-144 tests collected in 3.28s
+173 tests collected in 2.98s
 ```
 
-状态：通过，无 ImportError、无收集失败。
-
-### 3.2 Poseidon v2 Witness 聚焦测试
+### 普通 CI / 非 EZKL
 
 ```powershell
-pytest tests/layer1/test_witness.py -q -p no:cacheprovider
+pytest -q -m "not ezkl" -p no:cacheprovider
 ```
-
-结果：
 
 ```text
-35 passed in 1.45s
+172 passed, 1 deselected, 1 warning in 9.92s
 ```
 
-覆盖内容：
+命令正常退出，未进入 `ezkl.setup()` 或 `ezkl.prove()`，没有 Rust panic。
 
-- 同一语义输入及不同关键字插入顺序生成相同承诺。
-- 整数和等值浮点价格表示生成相同价格承诺。
-- 价格、数量、signal reason、risk cap 改变后对应承诺改变。
-- 价格承诺、决策承诺和 Witness 完整性承诺可独立重算并相互对应。
-- 决策篡改会改变 decision hash，并沿承诺链改变 witness hash。
-- 缺失字段、非法类型、空序列、NaN、Infinity、负值、非法枚举、
-  错误布林带顺序和超出 BN-254 字段范围的数值会被拒绝。
-- Poseidon 摘要按 32 字节小端字段元素导出。
-
-### 3.3 非 EZKL 基础测试
+### 阶段一回归集合
 
 ```powershell
 pytest tests/layer1 tests/test_full_loop.py -q -p no:cacheprovider
 ```
 
-结果：
-
 ```text
-134 passed in 9.36s
+139 passed in 9.38s
 ```
 
-状态：全部通过。
+阶段一原有 134 项没有回归；新增 5 项 reason 隐私/完整性测试。
 
-这里的 Agent/Orchestrator 单元测试只替换 EZKL prover 边界，仍执行真实的
-Miner、Alpha、Risk、Orchestrator、Witness、Layer 2 撮合和账本逻辑。
-EZKL setup/prove/verify 只在集成套件中执行，避免平台相关 prover 状态污染
-普通单元测试。
-
-### 3.4 完整测试
+### Fixture E2E
 
 ```powershell
-pytest -q -p no:cacheprovider
+pytest tests/integration/test_cipher_mesh_e2e.py -q -p no:cacheprovider
 ```
 
-pytest 已输出的结果摘要：
-
 ```text
-7 failed, 134 passed, 4 warnings, 3 errors in 14.07s
+10 passed, 1 warning in 2.64s
 ```
 
-pytest 输出摘要后，进程未正常退出；外层命令在 180 秒达到超时并返回
-exit code 124。该挂起只在 EZKL Rust panic 后出现。
+### 单节点 E2E
 
-## 4. 失败分类
-
-### 4.1 单元测试失败
-
-无。
-
-非 EZKL 基础套件为 `134 passed, 0 failed, 0 errors`。
-
-### 4.2 EZKL 环境/量化根失败
-
-首个根错误：
-
-```text
-tests/integration/test_cipher_mesh_e2e.py::TestCipherMeshE2E::
-test_01_zk_setup_artifacts_exist
+```powershell
+pytest -q -p no:cacheprovider tests/integration/test_cipher_mesh_e2e.py::test_layer3_dispatch_is_independent
 ```
 
-失败位置：
-
 ```text
-src/privacy/ezkl_manager.py:331
-ezkl.setup(...)
+1 passed, 1 warning in 2.60s
 ```
 
-关键日志：
+### 逆序节点组合
 
 ```text
-[tensor] decomposition error:
+test_e2e_summary_can_be_written_without_shared_state
+test_layer3_dispatch_is_independent
+test_crash_recovery_is_independent
+test_batch_auction_is_independent
+test_fixture_proof_gate_accepts_bound_receipt
+```
+
+```text
+5 passed, 1 warning in 2.63s
+```
+
+### 真实 EZKL
+
+```powershell
+pytest -q -m "ezkl" -p no:cacheprovider
+```
+
+真实根错误仍为：
+
+```text
+tensor decomposition error:
 integer ... is too large to be represented by base 16384 and n 2
 
-pyo3_runtime.PanicException:
-called `Result::unwrap()` on an `Err` value: NotPresent
+ProofProviderError:
+ezkl:EZKL_PANIC:
+setup triggered a PyO3 Rust panic; the current process must be treated as unsafe
 ```
 
-根据本阶段约束，未修改 EZKL 量化、电路、校准或 setup 实现。
-
-同一 module-scoped fixture 后续再次进入 EZKL 时，Rust 后端返回：
+该测试明确失败，没有 skip 或伪装为 pass。最近一次运行能够正常返回失败码，
+没有再次出现 pytest 摘要后永久挂起。
 
 ```text
-pyo3_runtime.PanicException: Once panicked
+1 failed, 172 deselected, 4 warnings in 4.42s
 ```
 
-因此以下两项也记录为同一根因的 EZKL 错误，而不是独立业务失败：
+## 8. 测试数量变化
 
-- `test_02_generate_zk_proofs_for_intents`
-- `test_04_zk_proof_verification_gate`
+阶段一：144 项。
 
-### 4.3 前序状态缺失造成的连锁失败
+阶段二：173 项，增加 29 项：
 
-以下 7 项没有到达各自核心断言。它们依赖前序测试在 class 属性中写入
-`_proofs`、`_intents`、`_batch_result`、`_mixed` 或 `_net`；ZK setup
-失败后这些状态未创建：
+- 23 项 Provider、绑定、配置、malformed receipt 和 panic 转换测试。
+- 5 项 reason 规范化、摘要、篡改和隐私边界测试。
+- 1 项独立真实 EZKL provider 测试。
 
-- `test_03_submit_intents_to_batch_engine`
-- `test_05_batch_auction_clearing`
-- `test_06_ledger_persist_and_rehydrate`
-- `test_06b_crash_recovery`
-- `test_07_layer3_shred_and_noise`
-- `test_08_layer3_dispatch`
-- `test_09_write_report`
+原 10 项顺序依赖 E2E 被替换为 10 项独立 Fixture E2E，数量净变化为 0。
 
-典型异常：
+## 9. 尚未解决的风险
 
-```text
-AttributeError: type object 'TestCipherMeshE2E' has no attribute '_intents'
-```
+1. 真实 EZKL decomposition/量化问题尚未修复。
+2. PyO3 panic 后当前 Python 进程应视为不可安全复用。
+3. EZKL 尚未迁移到独立 worker/subprocess。
+4. `requirements.txt` 仍未锁定完整依赖版本。
+5. `meta.signal_reason` 当前仅适用于确定性策略的本地展示；接入 LLM 前需
+   进一步隔离日志和存储边界。
+6. Fixture provider 是 CI 信任替身，不提供生产密码学安全。
 
-这些结果不能解释为 Layer 2、账本或 Layer 3 的独立功能失败，也不能解释为
-它们已通过；当前顺序依赖式 E2E 在 ZK 前置阶段失败后无法继续验证下游。
+## 10. 阶段判定
 
-### 4.4 警告
+本阶段验收通过：
 
-完整测试产生 4 个警告：
+- 普通 CI 全绿且不触发真实 EZKL。
+- Provider contract 已统一。
+- Production proof 路径 fail closed。
+- E2E 不再依赖测试顺序。
+- Fixture Proof 能支持下一阶段开发。
+- 未修改 EZKL 参数、未接入 Layer 2 → Layer 3、未重构 Agent 角色。
 
-- `websockets.legacy` 弃用警告。
-- PyTorch legacy TorchScript ONNX exporter 弃用警告。
-- Torch ONNX 工具内部弃用警告。
-- ONNX 导出输入签名 UserWarning。
-
-这些警告没有导致非 EZKL 基础测试失败。
-
-## 5. Witness v2 当前契约
-
-- 版本：`2.0.0`
-- 哈希：EZKL Poseidon / BN-254
-- 输入编码：32 字节小端字段元素
-- 公共字段向量：21 个整数
-  - 8 个 market 字段
-  - 5 个 risk 字段
-  - 6 个 decision 字段
-  - 2 个 Poseidon commitment 字段
-
-`generate_witness()` 现在在编码前执行运行时校验。TypedDict 仍用于静态结构
-描述，但非法运行时输入不会再依赖底层 `round()`、`to_bytes()` 或 EZKL
-抛出不稳定异常。
-
-## 6. Git 与制品基线
-
-当前目录已初始化为空 Git 仓库，尚未创建提交。
-
-`.gitignore` 已验证会忽略：
-
-- `.env` 和其他非示例环境文件。
-- `*.key`、PEM、keystore、wallet 文件。
-- SQLite/DB 文件。
-- Python、pytest 和类型检查缓存。
-- `zk_artifacts/`、ONNX、compiled、PyTorch checkpoint、SRS、proof、
-  witness 和 calibration 制品。
-- Node 依赖及常见前端构建目录。
-
-`.env.example`、Python 源码、测试和文档仍可被版本控制。
-
-## 7. 尚未解决
-
-1. EZKL 的 decomposition/量化范围问题。
-2. EZKL Rust panic 后测试进程不能正常退出。
-3. E2E 使用顺序依赖的 class 属性；ZK 前置失败时，下游只能产生连锁失败，
-   不能独立报告 Layer 2/Layer 3 状态。
-4. `requirements.txt` 使用宽泛下限，尚未形成锁定的可复现依赖集合。
-
-其中第 1、2 项明确不在本阶段修复范围；第 3 项若调整需要重构 E2E fixture，
-本阶段也未扩大修改范围。
-
-## 8. 基线判定
-
-满足：
-
-- 测试可完整收集。
-- 非 EZKL 基础测试可完整执行并全部通过。
-- Poseidon v2 正常、篡改和非法输入测试齐备。
-- 当前失败已按根因和连锁影响分类。
-
-未满足：
-
-- 完整 E2E 绿灯。
-- EZKL setup/prove/verify 的可重复运行。
-
-因此当前状态可以作为“非 EZKL 工程基线”，但在修复并验证 EZKL
-量化问题前，不应进入依赖完整 ZK 闭环的下一阶段。
+可以进入“三层主链路接线”阶段，但真实生产发布仍被 EZKL 量化问题和
+进程隔离问题阻塞。

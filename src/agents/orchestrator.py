@@ -21,45 +21,34 @@ Output schema  (final_order)
   "notional"    : float,
   "confidence"  : float,
   "witness_hash": str,           # integrity seal — ties order to its Witness
-  "zk_proof"    : str | None,    # hex-encoded proof bytes, or None if ZK skipped
+  "proof_receipt": dict,         # provider-neutral proof and binding metadata
   "meta": { "bb_upper", "bb_middle", "bb_lower", "signal_reason", "risk_reason" }
 }
 
-ZK proof generation
-───────────────────
-When zk_artifacts/pk.key exists the orchestrator calls EzklManager.gen_zk_proof()
-with exactly the same price window that Alpha_Agent used for band calculation
-(prices[-bb_window:]).  This guarantees the circuit inputs are byte-for-byte
-identical to the data committed in market_snapshot.prices_commitment.
-
-If the ZK artifacts are absent (setup not yet run) or proof generation fails,
-zk_proof is set to None and a warning is appended to the error bus — the order
-is still emitted so the live pipeline is never blocked by the ZK layer.
+Proof generation is fail-closed and provider-neutral.  The selected provider
+must produce a receipt bound to the task, order, witness, versions, nonce,
+public inputs, and expiry before the order can be emitted.
 """
 
 from __future__ import annotations
 
 import logging
+import os
+import secrets
 import time
 import uuid
 
 from .state import PipelineState
-from ..privacy.witness_generator import generate_witness
-from ..privacy.ezkl_manager import EzklManager
+from ..privacy.proof_provider import (
+    CIRCUIT_VERSION,
+    MODEL_VERSION,
+    ProofProviderError,
+    ProofRequest,
+    get_proof_provider,
+)
+from ..privacy.witness_generator import generate_witness, witness_to_field_elements
 
 logger = logging.getLogger(__name__)
-
-# Module-level singleton — reuses compiled artifacts across pipeline invocations.
-# Instantiated lazily on first use so import cost is zero when ZK is not needed.
-_ezkl_manager: EzklManager | None = None
-
-
-def _get_ezkl_manager(bb_window: int, bb_std: float) -> EzklManager:
-    global _ezkl_manager
-    if _ezkl_manager is None or _ezkl_manager.window_size != bb_window:
-        _ezkl_manager = EzklManager(window_size=bb_window, std_mult=bb_std)
-    return _ezkl_manager
-
 
 def orchestrator(state: PipelineState) -> dict:
     signal = state.get("signal", "HOLD")
@@ -93,7 +82,6 @@ def orchestrator(state: PipelineState) -> dict:
     # to what was committed in market_snapshot.prices_commitment.
     all_prices: list[float] = state.get("prices", [])
     bb_window: int          = state.get("bb_window", 20)
-    bb_std: float           = state.get("bb_std", 2.0)
     zk_window: list[float]  = all_prices[-bb_window:] if all_prices else []
 
     # ── Build the Witness (ZK public inputs) ─────────────────────────────
@@ -127,41 +115,65 @@ def orchestrator(state: PipelineState) -> dict:
         confidence=confidence,
     )
 
-    # ── Generate ZK proof ─────────────────────────────────────────────────
-    # Passes zk_window (= prices[-bb_window:]) — the exact same slice that
-    # Alpha_Agent fed to compute_bands().  EzklManager normalises internally
-    # (÷ 1000) before the circuit, which is transparent to this caller.
-    #
-    # ZK is best-effort: missing artifacts (setup not yet run) or any
-    # runtime error sets zk_proof to None without blocking order emission.
-    zk_proof_hex: str | None = None
-    if len(zk_window) >= bb_window:
-        try:
-            mgr        = _get_ezkl_manager(bb_window, bb_std)
-            proof_path = mgr.gen_zk_proof(live_prices=zk_window)
-            zk_proof_hex = proof_path.read_bytes().hex()
-            logger.info(
-                "orchestrator: ZK proof generated  size=%d bytes  witness_hash=%s",
-                len(zk_proof_hex) // 2,
-                witness["witness_hash"][:16] + "…",
-            )
-        except FileNotFoundError as exc:
-            # ZK artifacts not set up yet — non-fatal
-            errors.append(f"orchestrator: ZK artifacts missing ({exc}), proof skipped")
-            logger.warning("orchestrator: ZK skipped — %s", exc)
-        except Exception as exc:
-            errors.append(f"orchestrator: ZK proof failed — {exc}")
-            logger.exception("orchestrator: ZK proof generation error")
-    else:
+    # ── Generate provider-neutral proof receipt (fail closed) ─────────────
+    if len(zk_window) < bb_window:
         errors.append(
-            f"orchestrator: not enough prices for ZK proof "
-            f"({len(zk_window)} < {bb_window}), proof skipped"
+            f"orchestrator: proof input incomplete "
+            f"({len(zk_window)} < {bb_window}); order suppressed"
         )
+        return {"final_order": None, "witness": dict(witness), "errors": errors}
+
+    order_id = str(uuid.uuid4())
+    task_id = str(uuid.uuid4())
+    nonce = secrets.token_hex(16)
+    order_timestamp = int(time.time() * 1000)
+    proof_ttl_seconds = int(os.getenv("PROOF_TTL_SECONDS", "300"))
+    expires_at = order_timestamp + proof_ttl_seconds * 1000
+    model_version = os.getenv("MODEL_VERSION", MODEL_VERSION)
+    circuit_version = os.getenv("CIRCUIT_VERSION", CIRCUIT_VERSION)
+    public_inputs = tuple(witness_to_field_elements(witness))
+    proof_request = ProofRequest(
+        task_id=task_id,
+        order_id=order_id,
+        witness=witness,
+        witness_commitment=witness["witness_hash"],
+        public_inputs=public_inputs,
+        model_version=model_version,
+        circuit_version=circuit_version,
+        nonce=nonce,
+        expires_at=expires_at,
+        prover_inputs={"prices": zk_window},
+    )
+    try:
+        provider = get_proof_provider()
+        proof_receipt = provider.prove(proof_request)
+    except ProofProviderError as exc:
+        errors.append(
+            f"orchestrator: proof provider rejected order "
+            f"[{exc.error_code}] {exc.error_message}"
+        )
+        logger.error(
+            "proof_generation_failed",
+            extra={
+                "event": "proof_generation_failed",
+                "provider": exc.provider,
+                "error_code": exc.error_code,
+                "task_id": task_id,
+                "order_id": order_id,
+            },
+        )
+        return {"final_order": None, "witness": dict(witness), "errors": errors}
 
     # ── Build the order ───────────────────────────────────────────────────
     order = {
-        "order_id"    : str(uuid.uuid4()),
-        "timestamp"   : int(time.time() * 1000),
+        "order_id"    : order_id,
+        "task_id"     : task_id,
+        "nonce"       : nonce,
+        "timestamp"   : order_timestamp,
+        "proof_expires_at": expires_at,
+        "model_version": model_version,
+        "circuit_version": circuit_version,
+        "public_inputs": list(public_inputs),
         "exchange"    : state.get("exchange", "unknown"),
         "symbol"      : state.get("symbol", "UNKNOWN"),
         "action"      : signal,
@@ -173,7 +185,8 @@ def orchestrator(state: PipelineState) -> dict:
         "notional"    : risk["proposed_notional"],
         "confidence"  : confidence,
         "witness_hash": witness["witness_hash"],   # ties order to its ZK witness
-        "zk_proof"    : zk_proof_hex,              # hex proof bytes, or None
+        "proof_receipt": proof_receipt.to_dict(),
+        "zk_proof"    : proof_receipt.proof,       # legacy transport compatibility
         "meta": {
             "bb_upper"     : bands["upper"]  if bands else None,
             "bb_middle"    : bands["middle"] if bands else None,

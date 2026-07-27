@@ -34,19 +34,19 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import functools
 import logging
-import os
-import tempfile
 import time
-import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Optional
 
-import ezkl
 from fastapi import FastAPI, HTTPException, Query
 
+from ..privacy.proof_provider import (
+    ProofProviderError,
+    ProofReceipt,
+    VerificationContext,
+    get_proof_provider,
+)
 from .db import close_db, init_db
 from .engine import BatchAuctionEngine, BatchResult, CowEngine
 from .ledger import LedgerState, persist_settlement, rehydrate_ledger
@@ -65,104 +65,6 @@ batch_engine = BatchAuctionEngine()
 ledger = LedgerState()
 
 intent_queue: asyncio.Queue[Intent] = asyncio.Queue()
-
-# ── ZK verification config (read once at import time) ─────────────────────────
-# Set ZK_SETTINGS_PATH, ZK_VK_PATH, and ZK_SRS_PATH in the environment to
-# enable proof verification at the gateway.  Leave unset to skip verification.
-_ZK_SETTINGS_PATH: str | None = os.getenv("ZK_SETTINGS_PATH")
-_ZK_VK_PATH:       str | None = os.getenv("ZK_VK_PATH")
-_ZK_SRS_PATH:      str | None = os.getenv("ZK_SRS_PATH")
-
-
-# ── LRU artifact cache ────────────────────────────────────────────────────────
-# ezkl.verify() reads settings, vk, and srs from disk on every call.
-# We pre-read those files into memory (keyed by path) so that concurrent
-# worker threads never race on the same file handles, and cold IO is paid
-# only once per unique path across the lifetime of the process.
-# maxsize=4 allows up to 4 distinct (settings, vk, srs) path combinations
-# before the least-recently-used entry is evicted.
-
-@functools.lru_cache(maxsize=4)
-def _read_artifact(path: str) -> bytes:
-    """Return the raw bytes of *path*, cached by path string."""
-    return Path(path).read_bytes()
-
-
-def _verify_zk_proof_sync(proof_bytes: bytes, run_id: str) -> bool:
-    """
-    Write proof + cached artifact bytes to UUID-named temp files, then call
-    ezkl.verify().  All temp files are cleaned up before returning.
-
-    Runs entirely in a worker thread (via asyncio.to_thread) so the
-    CPU-bound Halo2 verifier never blocks the event loop.
-
-    Artifact IO reduction
-    ─────────────────────
-    settings.json (~2.5 KB) and vk.key (~75 KB) are read from disk only on
-    the first call for a given path; subsequent calls serve bytes from
-    _read_artifact's LRU cache.  The srs file (tens of MB) is likewise
-    cached after the first load.  Each worker thread writes its own
-    per-run copies so concurrent requests never share file handles.
-    """
-    tmp_dir = Path(os.getenv("ZK_TMP_DIR", tempfile.gettempdir()))
-    proof_path    = tmp_dir / f"proof_{run_id}.json"
-    settings_path = tmp_dir / f"settings_{run_id}.json"
-    vk_path       = tmp_dir / f"vk_{run_id}.key"
-    srs_path      = tmp_dir / f"srs_{run_id}.params"
-
-    paths_to_clean: list[Path] = [proof_path]
-    try:
-        proof_path.write_bytes(proof_bytes)
-
-        # Write cached artifact bytes to per-run temp files so ezkl sees
-        # ordinary paths without competing with other concurrent workers.
-        settings_path.write_bytes(_read_artifact(_ZK_SETTINGS_PATH))
-        paths_to_clean.append(settings_path)
-
-        vk_path.write_bytes(_read_artifact(_ZK_VK_PATH))
-        paths_to_clean.append(vk_path)
-
-        srs_path.write_bytes(_read_artifact(_ZK_SRS_PATH))
-        paths_to_clean.append(srs_path)
-
-        return ezkl.verify(
-            proof_path=str(proof_path),
-            settings_path=str(settings_path),
-            vk_path=str(vk_path),
-            srs_path=str(srs_path),
-        )
-    finally:
-        for p in paths_to_clean:
-            p.unlink(missing_ok=True)
-
-
-async def _verify_zk_proof(proof_hex: str, agent_id: str) -> bool:
-    """
-    Decode *proof_hex* and verify off the event loop via asyncio.to_thread().
-
-    Raises HTTPException(422) on bad hex or verifier error.
-    Returns True/False for valid/invalid proof.
-    """
-    try:
-        proof_bytes = bytes.fromhex(proof_hex)
-    except ValueError:
-        raise HTTPException(status_code=422, detail="zk_proof is not valid hex")
-
-    run_id = uuid.uuid4().hex   # unique per call; prevents any file collision
-
-    try:
-        valid = await asyncio.to_thread(
-            _verify_zk_proof_sync, proof_bytes, run_id
-        )
-    except Exception as exc:
-        logger.exception(
-            "submit_intent: ezkl.verify raised an error (agent_id=%s)", agent_id,
-        )
-        raise HTTPException(
-            status_code=422, detail=f"ZK verification error: {exc}"
-        ) from exc
-
-    return valid
 
 
 _witness_account: dict[str, str] = {}        # witness_hash → account_id
@@ -297,6 +199,19 @@ async def cow_ticker_loop() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # ── startup ───────────────────────────────────────────────────────
+    try:
+        provider = get_proof_provider()
+    except ProofProviderError as exc:
+        raise RuntimeError(
+            f"proof provider configuration failed [{exc.error_code}]: "
+            f"{exc.error_message}"
+        ) from exc
+    health = provider.health_check()
+    if not health.healthy:
+        raise RuntimeError(
+            f"proof provider {health.provider} is not ready: {health.status}"
+        )
+
     await init_db()
     await rehydrate_ledger(ledger)
     logger.info("Ledger rehydrated from DB")
@@ -339,48 +254,91 @@ app = FastAPI(
 @app.post("/submit_intent", status_code=202)
 async def submit_intent(intent: Intent):
     """
-    Enqueue a Layer-1 Intent for the next batch-auction tick.
+    Verify a provider-neutral receipt, then enqueue the Layer-1 intent.
 
-    If the intent carries a zk_proof AND the ZK artifact env vars are set
-    (ZK_SETTINGS_PATH, ZK_VK_PATH, ZK_SRS_PATH), the proof is verified via
-    ezkl.verify() before queuing.  Invalid proofs are rejected with 403.
-    If env vars are absent the ZK gate is skipped (useful during development).
+    Missing proof material, invalid bindings, expired receipts, replayed
+    nonces, or provider misconfiguration are always rejected.
     """
     if not intent.witness_hash:
         raise HTTPException(status_code=422, detail="witness_hash is required")
+    required_bindings = {
+        "task_id": intent.task_id,
+        "order_id": intent.order_id,
+        "nonce": intent.nonce,
+        "model_version": intent.model_version,
+        "circuit_version": intent.circuit_version,
+        "proof_expires_at": intent.proof_expires_at,
+        "public_inputs": intent.public_inputs,
+        "proof_receipt": intent.proof_receipt,
+    }
+    missing = [name for name, value in required_bindings.items() if value is None]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error_code": "PROOF_BINDING_MISSING",
+                "missing": missing,
+            },
+        )
 
-    # ── ZK proof verification gate ────────────────────────────────────────
-    if intent.zk_proof is not None:
-        if not (_ZK_SETTINGS_PATH and _ZK_VK_PATH and _ZK_SRS_PATH):
-            logger.warning(
-                "submit_intent: zk_proof present but ZK env vars not set — "
-                "skipping verification (agent_id=%s)", intent.agent_id,
-            )
-        else:
-            if not (
-                Path(_ZK_SETTINGS_PATH).is_file()
-                and Path(_ZK_VK_PATH).is_file()
-                and Path(_ZK_SRS_PATH).is_file()
-            ):
-                raise HTTPException(
-                    status_code=503,
-                    detail="ZK artifact files not found — server misconfiguration",
-                )
+    try:
+        receipt = ProofReceipt.from_dict(intent.proof_receipt or {})
+        expected = VerificationContext(
+            task_id=intent.task_id or "",
+            order_id=intent.order_id or "",
+            witness_commitment=intent.witness_hash,
+            public_inputs=tuple(intent.public_inputs or ()),
+            model_version=intent.model_version or "",
+            circuit_version=intent.circuit_version or "",
+            nonce=intent.nonce or "",
+            expires_at=intent.proof_expires_at or 0,
+        )
+        provider = get_proof_provider()
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error_code": "PROOF_RECEIPT_MALFORMED",
+                "message": str(exc),
+            },
+        ) from exc
+    except ProofProviderError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error_code": exc.error_code,
+                "message": exc.error_message,
+            },
+        ) from exc
 
-            # ezkl.verify() is CPU-bound (Halo2); runs in a thread pool so
-            # the event loop stays free for other requests during verification.
-            # Each call gets a UUID-named temp file — no concurrent collisions.
-            valid = await _verify_zk_proof(intent.zk_proof, intent.agent_id)
-
-            if not valid:
-                logger.warning(
-                    "submit_intent: ZK proof invalid — intent rejected (agent_id=%s)", intent.agent_id,
-                )
-                raise HTTPException(status_code=403, detail="ZK proof verification failed")
-
-            logger.info(
-                "submit_intent: ZK proof verified OK (agent_id=%s)", intent.agent_id,
-            )
+    try:
+        result = await asyncio.to_thread(provider.verify, receipt, expected)
+    except ProofProviderError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error_code": exc.error_code,
+                "message": exc.error_message,
+            },
+        ) from exc
+    if not result.valid:
+        logger.warning(
+            "proof_verification_rejected",
+            extra={
+                "event": "proof_verification_rejected",
+                "provider": result.provider,
+                "error_code": result.error_code,
+                "task_id": intent.task_id,
+                "order_id": intent.order_id,
+            },
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error_code": result.error_code,
+                "message": result.error_message,
+            },
+        )
 
     await intent_queue.put(intent)
     return {
@@ -390,7 +348,8 @@ async def submit_intent(intent: Intent):
         "side":        intent.side.value,
         "amount":      intent.amount,
         "limit_price": intent.limit_price,
-        "zk_verified": intent.zk_proof is not None and bool(_ZK_SETTINGS_PATH and _ZK_VK_PATH and _ZK_SRS_PATH),
+        "proof_verified": True,
+        "proof_provider": result.provider,
     }
 
 

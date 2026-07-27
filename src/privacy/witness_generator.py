@@ -52,7 +52,9 @@ into a proving system.
 from __future__ import annotations
 
 import math
+import re
 import time
+import unicodedata
 from numbers import Real
 from typing_extensions import TypedDict
 
@@ -82,7 +84,9 @@ class MarketSnapshot(TypedDict):
     bb_lower: float
     bb_bandwidth: float      # (upper - lower) / middle
     signal: str              # "BUY" | "SELL" | "HOLD"
-    signal_reason: str
+    reason_code: str         # stable machine-verifiable strategy reason
+    evidence_refs: list[str] # stable references, never private reasoning text
+    signal_reason_digest: str  # Poseidon(normalised display reason)
     fetched_at: int          # Unix ms
 
 
@@ -219,6 +223,8 @@ def _validate_inputs(
     bb_bandwidth: float,
     signal: str,
     signal_reason: str,
+    reason_code: str,
+    evidence_refs: list[str],
     total_equity: float,
     risk_cap: float,
     max_allowed_notional: float,
@@ -279,11 +285,23 @@ def _validate_inputs(
         ("symbol", symbol, False),
         ("exchange", exchange, False),
         ("signal_reason", signal_reason, True),
+        ("reason_code", reason_code, False),
     ):
         if not isinstance(value, str):
             raise TypeError(f"{name} must be a string")
         if not allow_empty and not value:
             raise ValueError(f"{name} must not be empty")
+    if len(signal_reason) > 4096:
+        raise ValueError("signal_reason must not exceed 4096 characters")
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", reason_code):
+        raise ValueError("reason_code must be an uppercase machine identifier")
+    if not isinstance(evidence_refs, list):
+        raise TypeError("evidence_refs must be a list of strings")
+    if not evidence_refs or any(
+        not isinstance(ref, str) or not ref or len(ref) > 128
+        for ref in evidence_refs
+    ):
+        raise ValueError("evidence_refs must contain non-empty stable references")
     if signal not in {"BUY", "SELL", "HOLD"}:
         raise ValueError("signal must be BUY, SELL, or HOLD")
     if action not in {"BUY", "SELL"}:
@@ -295,6 +313,35 @@ def _validate_inputs(
 def _poseidon(field_elements: list[str]) -> str:
     """Return a single 64-char hex Poseidon digest over the given field elements."""
     return ezkl.poseidon_hash(field_elements)[0]
+
+
+def _normalise_signal_reason(reason: str) -> str:
+    """Canonicalise display text before binding only its digest."""
+    if not isinstance(reason, str):
+        raise TypeError("signal_reason must be a string")
+    normalised = unicodedata.normalize("NFKC", reason)
+    return " ".join(normalised.split()).casefold()
+
+
+def _reason_digest(reason: str) -> str:
+    return _poseidon(_str_to_fes(_normalise_signal_reason(reason)))
+
+
+def _default_reason_metadata(signal: str) -> tuple[str, list[str]]:
+    if signal == "BUY":
+        return (
+            "BB_PRICE_BELOW_LOWER",
+            ["market.current_price", "bollinger.lower"],
+        )
+    if signal == "SELL":
+        return (
+            "BB_PRICE_ABOVE_UPPER",
+            ["market.current_price", "bollinger.upper"],
+        )
+    return (
+        "BB_PRICE_INSIDE_BANDS",
+        ["market.current_price", "bollinger.lower", "bollinger.upper"],
+    )
 
 
 # ── Commitment builders ───────────────────────────────────────────────────────
@@ -352,7 +399,14 @@ def _commit_witness(
         + [_float_to_fe(ms["bb_lower"])]
         + [_float_to_fe(ms["bb_bandwidth"], RATIO_SCALE)]
         + _str_to_fes(ms["signal"])
-        + _str_to_fes(ms["signal_reason"])
+        + _str_to_fes(ms["reason_code"])
+        + [_int_to_fe(len(ms["evidence_refs"]))]
+        + [
+            field_element
+            for evidence_ref in ms["evidence_refs"]
+            for field_element in _str_to_fes(evidence_ref)
+        ]
+        + [ms["signal_reason_digest"]]
         + _str_to_fes(ms["symbol"])
         + _str_to_fes(ms["exchange"])
         # risk params
@@ -393,6 +447,8 @@ def generate_witness(
     confidence: float,
     stop_loss_pct: float = 0.02,
     take_profit_pct: float = 0.04,
+    reason_code: str | None = None,
+    evidence_refs: list[str] | None = None,
 ) -> Witness:
     """
     Build and seal a Witness from the fully-resolved pipeline outputs.
@@ -400,6 +456,11 @@ def generate_witness(
     Parameters mirror the fields produced by Miner → Alpha → Risk → Orchestrator,
     making the call site explicit and avoiding silent field mismatches.
     """
+    default_reason_code, default_evidence_refs = _default_reason_metadata(signal)
+    resolved_reason_code = reason_code or default_reason_code
+    resolved_evidence_refs = sorted(set(evidence_refs or default_evidence_refs))
+    signal_reason_digest = _reason_digest(signal_reason)
+
     _validate_inputs(
         prices=prices,
         current_price=current_price,
@@ -412,6 +473,8 @@ def generate_witness(
         bb_bandwidth=bb_bandwidth,
         signal=signal,
         signal_reason=signal_reason,
+        reason_code=resolved_reason_code,
+        evidence_refs=resolved_evidence_refs,
         total_equity=total_equity,
         risk_cap=risk_cap,
         max_allowed_notional=max_allowed_notional,
@@ -439,7 +502,9 @@ def generate_witness(
         bb_lower=bb_lower,
         bb_bandwidth=bb_bandwidth,
         signal=signal,
-        signal_reason=signal_reason,
+        reason_code=resolved_reason_code,
+        evidence_refs=resolved_evidence_refs,
+        signal_reason_digest=signal_reason_digest,
         fetched_at=fetched_at,
     )
 

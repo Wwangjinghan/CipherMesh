@@ -51,6 +51,7 @@ async def _dispatch_intent(order: dict, layer2_url: str) -> dict:
       quantity        → amount
       entry_price     → limit_price
       witness_hash    → witness_hash  (ZK integrity chain preserved)
+      proof_receipt   → provider-neutral proof binding
     """
     payload = {
         "agent_id":    order.get("symbol", "layer1_agent"),
@@ -58,6 +59,14 @@ async def _dispatch_intent(order: dict, layer2_url: str) -> dict:
         "amount":      order["quantity"],
         "limit_price": order["entry_price"],
         "witness_hash": order["witness_hash"],
+        "task_id": order["task_id"],
+        "order_id": order["order_id"],
+        "nonce": order["nonce"],
+        "model_version": order["model_version"],
+        "circuit_version": order["circuit_version"],
+        "proof_expires_at": order["proof_expires_at"],
+        "public_inputs": order["public_inputs"],
+        "proof_receipt": order["proof_receipt"],
     }
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(f"{layer2_url}/submit_intent", json=payload)

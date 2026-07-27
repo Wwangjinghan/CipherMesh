@@ -19,7 +19,7 @@ from __future__ import annotations
 import time
 import uuid
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -48,7 +48,7 @@ class InboundOrder(BaseModel):
     notional: float = Field(gt=0)           # quantity × limit_price
     stop_loss: float
     take_profit: float
-    witness_hash: str                       # SHA-256 integrity seal from Layer 1
+    witness_hash: str                       # Poseidon v2 integrity seal from Layer 1
     submitted_at: int = Field(default_factory=lambda: int(time.time() * 1000))
     expires_at: Optional[int] = None        # None = good-till-cancelled
 
@@ -141,8 +141,16 @@ class Intent(BaseModel):
     side: OrderSide                         # BUY or SELL
     amount: float = Field(gt=0)             # base-asset quantity
     limit_price: float = Field(gt=0)        # worst acceptable execution price
-    witness_hash: str                       # SHA-256 from Layer-1 Witness
-    zk_proof: Optional[str] = None          # hex-encoded proof bytes from Layer-1 ZK
+    witness_hash: str                       # Poseidon v2 from Layer-1 Witness
+    task_id: Optional[str] = None
+    order_id: Optional[str] = None
+    nonce: Optional[str] = None
+    model_version: Optional[str] = None
+    circuit_version: Optional[str] = None
+    proof_expires_at: Optional[int] = None
+    public_inputs: Optional[list[int]] = None
+    proof_receipt: Optional[dict[str, Any]] = None
+    zk_proof: Optional[str] = None          # deprecated raw-proof compatibility
     timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))
 
 

@@ -63,17 +63,67 @@ from src.layer2_cow.app import (
     cow_ticker_loop,
     intent_queue,
 )
+from src.privacy.proof_provider import (
+    CIRCUIT_VERSION,
+    MODEL_VERSION,
+    ProofRequest,
+    get_proof_provider,
+    reset_proof_provider_cache,
+)
 
 _EPSILON = 1e-6
 
 # 5 agents — JSON-serialisable so they can go through the real HTTP endpoint
-_INTENTS = [
-    {"agent_id": "agent_1", "side": "BUY",  "amount": 5.0, "limit_price": 3200.0, "witness_hash": "wh1"},
-    {"agent_id": "agent_2", "side": "BUY",  "amount": 5.0, "limit_price": 3150.0, "witness_hash": "wh2"},
-    {"agent_id": "agent_3", "side": "SELL", "amount": 2.0, "limit_price": 2800.0, "witness_hash": "wh3"},
-    {"agent_id": "agent_4", "side": "SELL", "amount": 2.0, "limit_price": 2900.0, "witness_hash": "wh4"},
-    {"agent_id": "agent_5", "side": "SELL", "amount": 1.0, "limit_price": 3000.0, "witness_hash": "wh5"},
+_INTENT_SPECS = [
+    {"agent_id": "agent_1", "side": "BUY",  "amount": 5.0, "limit_price": 3200.0},
+    {"agent_id": "agent_2", "side": "BUY",  "amount": 5.0, "limit_price": 3150.0},
+    {"agent_id": "agent_3", "side": "SELL", "amount": 2.0, "limit_price": 2800.0},
+    {"agent_id": "agent_4", "side": "SELL", "amount": 2.0, "limit_price": 2900.0},
+    {"agent_id": "agent_5", "side": "SELL", "amount": 1.0, "limit_price": 3000.0},
 ]
+
+
+def _intent_payloads() -> list[dict]:
+    provider = get_proof_provider()
+    payloads = []
+    for index, spec in enumerate(_INTENT_SPECS):
+        witness_hash = f"{index + 1:064x}"
+        request = ProofRequest(
+            task_id=f"full-loop-task-{index}",
+            order_id=f"full-loop-order-{index}",
+            witness=None,
+            witness_commitment=witness_hash,
+            public_inputs=(index + 1, 100 + index),
+            model_version=MODEL_VERSION,
+            circuit_version=CIRCUIT_VERSION,
+            nonce=f"full-loop-nonce-{index}",
+            expires_at=4_102_444_800_000,
+        )
+        receipt = provider.prove(request)
+        payloads.append(
+            {
+                **spec,
+                "witness_hash": witness_hash,
+                "task_id": request.task_id,
+                "order_id": request.order_id,
+                "nonce": request.nonce,
+                "model_version": request.model_version,
+                "circuit_version": request.circuit_version,
+                "proof_expires_at": request.expires_at,
+                "public_inputs": list(request.public_inputs),
+                "proof_receipt": receipt.to_dict(),
+            }
+        )
+    return payloads
+
+
+@pytest.fixture(autouse=True)
+def _fixture_proof_environment(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "test")
+    monkeypatch.setenv("PROOF_PROVIDER", "fixture")
+    reset_proof_provider_cache()
+    yield
+    reset_proof_provider_cache()
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -99,6 +149,7 @@ async def _run_full_loop() -> dict:
       6. Cancel the ticker task.
     """
     _reset_state()
+    intents = _intent_payloads()
 
     transport = ASGITransport(app=app)
     ticker = asyncio.create_task(cow_ticker_loop())
@@ -106,7 +157,7 @@ async def _run_full_loop() -> dict:
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             # ── submit all 5 intents inside one tick window ────────────────
-            for payload in _INTENTS:
+            for payload in intents:
                 resp = await client.post("/submit_intent", json=payload)
                 assert resp.status_code == 202, (
                     f"submit_intent failed: {resp.status_code} {resp.text}"
@@ -115,8 +166,8 @@ async def _run_full_loop() -> dict:
                 assert body["queued"] is True
 
             # all 5 should be queued before the ticker fires
-            assert intent_queue.qsize() == len(_INTENTS), (
-                f"expected {len(_INTENTS)} intents queued, got {intent_queue.qsize()}"
+            assert intent_queue.qsize() == len(intents), (
+                f"expected {len(intents)} intents queued, got {intent_queue.qsize()}"
             )
 
             # ── wait for one tick (COW_TICK_SECONDS = 0.5 s) + safety margin
@@ -232,7 +283,10 @@ def test_full_loop_volume_conservation():
 def test_full_loop_witness_hash_preserved():
     """Every fill carries the original witness_hash from its Intent (ZK chain intact)."""
     result = asyncio.run(_run_full_loop())
-    expected = {p["agent_id"]: p["witness_hash"] for p in _INTENTS}
+    expected = {
+        spec["agent_id"]: f"{index + 1:064x}"
+        for index, spec in enumerate(_INTENT_SPECS)
+    }
 
     for fill in result["fills"]:
         aid = fill["agent_id"]

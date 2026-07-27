@@ -1,0 +1,38 @@
+{
+  "fixture_version": "1.0.0",
+  "description": "Deterministic provider-bound receipt for CI and local integration tests; never valid for production.",
+  "expected_valid": true,
+  "verification": {
+    "algorithm": "sha256-canonical-v1",
+    "proof_digest": "f6156ae095e2b34741e8dc35951e7d7ce17440c9450ff5845324933fc6288ebc"
+  },
+  "request": {
+    "task_id": "fixture-task-v1",
+    "order_id": "fixture-order-v1",
+    "witness_commitment": "1111111111111111111111111111111111111111111111111111111111111111",
+    "public_inputs": [1, 2, 3],
+    "model_version": "bollinger-band-v1",
+    "circuit_version": "ezkl-bb-v1",
+    "nonce": "fixture-nonce-v1",
+    "expires_at": 4102444800000
+  },
+  "receipt": {
+    "provider": "fixture",
+    "proof": "032f730ea5f9540715fab424560373647d7d6be7264e3019a1b66e1454c920dd",
+    "proof_ref": null,
+    "public_inputs": [1, 2, 3],
+    "witness_commitment": "1111111111111111111111111111111111111111111111111111111111111111",
+    "model_version": "bollinger-band-v1",
+    "circuit_version": "ezkl-bb-v1",
+    "task_id": "fixture-task-v1",
+    "order_id": "fixture-order-v1",
+    "nonce": "fixture-nonce-v1",
+    "created_at": 1700000000000,
+    "expires_at": 4102444800000,
+    "proof_digest": "f6156ae095e2b34741e8dc35951e7d7ce17440c9450ff5845324933fc6288ebc",
+    "metadata": {
+      "fixture_version": "1.0.0",
+      "security": "test-only"
+    }
+  }
+}

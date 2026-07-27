@@ -5,24 +5,20 @@ Run with: pytest tests/layer1/test_agents.py -v
 
 from __future__ import annotations
 
-from pathlib import Path
-from unittest.mock import MagicMock
-
 import pytest
 from src.agents.state import PipelineState, BollingerBands
 from src.agents.alpha import _compute_bands, _generate_signal
 from src.agents.risk import risk_agent
 from src.agents.orchestrator import orchestrator
+from src.privacy.proof_provider import FixtureProofProvider
 
 
 @pytest.fixture(autouse=True)
 def _isolate_unit_tests_from_ezkl(monkeypatch):
     """Agent unit tests do not execute the EZKL prover."""
-    manager = MagicMock()
-    manager.gen_zk_proof.return_value = Path(__file__)
     monkeypatch.setattr(
-        "src.agents.orchestrator._get_ezkl_manager",
-        lambda *_args, **_kwargs: manager,
+        "src.agents.orchestrator.get_proof_provider",
+        lambda: FixtureProofProvider(),
     )
 
 

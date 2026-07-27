@@ -33,7 +33,6 @@ from __future__ import annotations
 import math
 import os
 import uuid
-from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -49,16 +48,15 @@ from src.privacy.witness_generator import (
     _commit_prices,
     _commit_witness,
 )
+from src.privacy.proof_provider import FixtureProofProvider
 
 
 @pytest.fixture(autouse=True)
 def _isolate_unit_tests_from_ezkl(monkeypatch):
     """This suite tests the agent DAG; EZKL is covered by integration tests."""
-    manager = MagicMock()
-    manager.gen_zk_proof.return_value = Path(__file__)
     monkeypatch.setattr(
-        "src.agents.orchestrator._get_ezkl_manager",
-        lambda *_args, **_kwargs: manager,
+        "src.agents.orchestrator.get_proof_provider",
+        lambda: FixtureProofProvider(),
     )
 
 
@@ -556,10 +554,11 @@ def buy_pipeline_result():
     from src.agents.graph import build_graph
 
     initial = _make_state()
-    manager = MagicMock()
-    manager.gen_zk_proof.return_value = Path(__file__)
     with patch("src.agents.graph.miner_agent", side_effect=_mock_miner), \
-         patch("src.agents.orchestrator._get_ezkl_manager", return_value=manager):
+         patch(
+             "src.agents.orchestrator.get_proof_provider",
+             return_value=FixtureProofProvider(),
+         ):
         graph = build_graph()
         return graph.invoke(initial)
 
