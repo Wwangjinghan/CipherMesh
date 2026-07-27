@@ -123,9 +123,9 @@ def orchestrator(state: PipelineState) -> dict:
         )
         return {"final_order": None, "witness": dict(witness), "errors": errors}
 
-    order_id = str(uuid.uuid4())
-    task_id = str(uuid.uuid4())
-    trace_id = str(uuid.uuid4())
+    order_id = state.get("protocol_order_id") or str(uuid.uuid4())
+    task_id = state.get("protocol_task_id") or str(uuid.uuid4())
+    trace_id = state.get("protocol_trace_id") or str(uuid.uuid4())
     nonce = secrets.token_hex(16)
     order_timestamp = int(time.time() * 1000)
     proof_ttl_seconds = int(os.getenv("PROOF_TTL_SECONDS", "300"))
@@ -189,6 +189,7 @@ def orchestrator(state: PipelineState) -> dict:
         "confidence"  : confidence,
         "witness_hash": witness["witness_hash"],   # ties order to its ZK witness
         "proof_receipt": proof_receipt.to_dict(),
+        "source_artifact_ids": list(state.get("source_artifact_ids", [])),
         "zk_proof"    : proof_receipt.proof,       # legacy transport compatibility
         "meta": {
             "bb_upper"     : bands["upper"]  if bands else None,

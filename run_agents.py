@@ -1,6 +1,9 @@
 """
-Entry-point: run the Bollinger-Band multi-agent pipeline and optionally
-dispatch the resulting intent to the Layer-2 batch-auction gateway.
+Legacy-compatible CLI for the Bollinger pipeline.
+
+The recommended Agent entry point is
+``src.agent_protocol.run_fixed_collaboration``.  This CLI retains the original
+flags and behavior as a compatibility adapter during migration.
 
 Usage
 -----

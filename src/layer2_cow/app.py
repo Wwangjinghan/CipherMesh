@@ -39,6 +39,7 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query
+from ..agent_protocol.store import ArtifactStore
 
 from ..privacy.proof_provider import (
     ProofProviderError,
@@ -435,6 +436,12 @@ async def list_batch_results(limit: int = Query(20, ge=1, le=200)):
 async def get_lifecycle(trace_id: str):
     await init_db()
     return await lifecycle_by_trace(trace_id)
+
+
+@app.get("/agent-traces/{trace_id}")
+async def get_agent_trace(trace_id: str):
+    await init_db()
+    return await ArtifactStore().trace_audit(trace_id)
 
 
 @app.get("/execution/jobs/{job_id}")
