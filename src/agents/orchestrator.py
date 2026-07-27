@@ -125,6 +125,7 @@ def orchestrator(state: PipelineState) -> dict:
 
     order_id = str(uuid.uuid4())
     task_id = str(uuid.uuid4())
+    trace_id = str(uuid.uuid4())
     nonce = secrets.token_hex(16)
     order_timestamp = int(time.time() * 1000)
     proof_ttl_seconds = int(os.getenv("PROOF_TTL_SECONDS", "300"))
@@ -168,8 +169,10 @@ def orchestrator(state: PipelineState) -> dict:
     order = {
         "order_id"    : order_id,
         "task_id"     : task_id,
+        "trace_id"    : trace_id,
         "nonce"       : nonce,
         "timestamp"   : order_timestamp,
+        "schema_version": "1.0",
         "proof_expires_at": expires_at,
         "model_version": model_version,
         "circuit_version": circuit_version,

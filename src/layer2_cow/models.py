@@ -138,11 +138,13 @@ class Intent(BaseModel):
     """
 
     agent_id: str                           # opaque agent identifier
+    symbol: Optional[str] = None
     side: OrderSide                         # BUY or SELL
     amount: float = Field(gt=0)             # base-asset quantity
     limit_price: float = Field(gt=0)        # worst acceptable execution price
     witness_hash: str                       # Poseidon v2 from Layer-1 Witness
     task_id: Optional[str] = None
+    trace_id: Optional[str] = None
     order_id: Optional[str] = None
     nonce: Optional[str] = None
     model_version: Optional[str] = None
@@ -152,6 +154,7 @@ class Intent(BaseModel):
     proof_receipt: Optional[dict[str, Any]] = None
     zk_proof: Optional[str] = None          # deprecated raw-proof compatibility
     timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))
+    schema_version: str = "1.0"
 
 
 class NetExposure(BaseModel):

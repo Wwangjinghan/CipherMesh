@@ -29,7 +29,16 @@ import logging
 import os
 from typing import Optional
 
-from sqlalchemy import BigInteger, Float, Integer, String, Index
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -80,6 +89,148 @@ class AuditRow(Base):
     quantity:      Mapped[float] = mapped_column(Float)
     notional:      Mapped[float] = mapped_column(Float)
     surplus:       Mapped[float] = mapped_column(Float)
+
+
+class ProcessedIntentRow(Base):
+    """Verified Layer-1 intent and durable replay boundary."""
+
+    __tablename__ = "processed_intents"
+    __table_args__ = (
+        UniqueConstraint("proof_digest", name="uq_intent_proof_digest"),
+        UniqueConstraint("nonce", name="uq_intent_nonce"),
+        UniqueConstraint("task_id", "order_id", name="uq_intent_task_order"),
+    )
+
+    order_id: Mapped[str] = mapped_column(String, primary_key=True)
+    task_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    trace_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    schema_version: Mapped[str] = mapped_column(String, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String, nullable=False)
+    proof_digest: Mapped[str] = mapped_column(String, nullable=False)
+    provider: Mapped[str] = mapped_column(String, nullable=False)
+    nonce: Mapped[str] = mapped_column(String, nullable=False)
+    witness_commitment: Mapped[str] = mapped_column(String, nullable=False)
+    model_version: Mapped[str] = mapped_column(String, nullable=False)
+    circuit_version: Mapped[str] = mapped_column(String, nullable=False)
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    side: Mapped[str] = mapped_column(String, nullable=False)
+    amount: Mapped[str] = mapped_column(String, nullable=False)
+    limit_price: Mapped[str] = mapped_column(String, nullable=False)
+    intent_json: Mapped[str] = mapped_column(Text, nullable=False)
+    received_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    verification_result: Mapped[str] = mapped_column(String, nullable=False)
+    settlement_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="VERIFIED")
+
+
+class BatchSettlementRow(Base):
+    """Durable BatchAuction result; created atomically with its outbox job."""
+
+    __tablename__ = "batch_settlements"
+
+    settlement_id: Mapped[str] = mapped_column(String, primary_key=True)
+    trace_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    clearing_price: Mapped[str] = mapped_column(String, nullable=False)
+    matched_volume: Mapped[str] = mapped_column(String, nullable=False)
+    net_side: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    net_quantity: Mapped[str] = mapped_column(String, nullable=False)
+    result_json: Mapped[str] = mapped_column(Text, nullable=False)
+    settled_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class ExecutionJobRow(Base):
+    """Transactional outbox row consumed by the Layer-3 worker."""
+
+    __tablename__ = "execution_jobs"
+    __table_args__ = (
+        UniqueConstraint(
+            "settlement_id", "symbol", "side", name="uq_job_settlement_exposure"
+        ),
+    )
+
+    execution_job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    settlement_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    trace_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    side: Mapped[str] = mapped_column(String, nullable=False)
+    net_quantity: Mapped[str] = mapped_column(String, nullable=False)
+    constraints_json: Mapped[str] = mapped_column(Text, nullable=False)
+    router_mode: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    next_attempt_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_error_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    last_error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    claimed_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    claim_expires_at: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    completed_at: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class ExecutionSliceRow(Base):
+    __tablename__ = "execution_slices"
+    __table_args__ = (
+        UniqueConstraint(
+            "execution_job_id", "sequence", name="uq_slice_job_sequence"
+        ),
+        UniqueConstraint("idempotency_key", name="uq_slice_idempotency_key"),
+    )
+
+    slice_id: Mapped[str] = mapped_column(String, primary_key=True)
+    execution_job_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    side: Mapped[str] = mapped_column(String, nullable=False)
+    quantity: Mapped[str] = mapped_column(String, nullable=False)
+    scheduled_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    address_ref: Mapped[str] = mapped_column(String, nullable=False)
+    route_config_json: Mapped[str] = mapped_column(Text, nullable=False)
+    plan_version: Mapped[str] = mapped_column(String, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String, nullable=False)
+    request_hash: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    router_receipt_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class ExecutionAttemptRow(Base):
+    __tablename__ = "execution_attempts"
+
+    attempt_id: Mapped[str] = mapped_column(String, primary_key=True)
+    execution_job_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    slice_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    started_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    completed_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    outcome: Mapped[str] = mapped_column(String, nullable=False)
+    retryable: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    error_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class ExecutionReceiptRow(Base):
+    """Mock router's durable idempotency result."""
+
+    __tablename__ = "execution_receipts"
+
+    receipt_id: Mapped[str] = mapped_column(String, primary_key=True)
+    execution_job_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    slice_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    idempotency_key: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    request_hash: Mapped[str] = mapped_column(String, nullable=False)
+    router: Mapped[str] = mapped_column(String, nullable=False)
+    router_receipt_id: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String, nullable=False)
+    executed_quantity: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 # Index for the most common query pattern: all fills for one account

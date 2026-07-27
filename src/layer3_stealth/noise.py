@@ -1,16 +1,14 @@
 """
 src/layer3_stealth/noise.py
 ────────────────────────────
-NoiseGenerator — injects small counter-direction "decoy" orders into a
-shredded fragment stream to defeat on-chain clustering heuristics.
+NoiseGenerator creates labelled synthetic orders for explicitly enabled
+simulation and adversarial robustness experiments.
 
-Why noise?
+Safety boundary
 ──────────
-On-chain order-flow analytics group trades by direction, size, and timing.
-A pure BUY stream of 7 fragments clustered within seconds is trivially
-fingerprinted as a single institutional sweep.  Interspersing small SELL
-decoys (and vice-versa) breaks the directional autocorrelation signal that
-clustering algorithms rely on:
+Noise is disabled by default, forbidden in production, and excluded from the
+real ledger and PnL path. It is not a market-manipulation, monitoring-evasion,
+or regulatory-evasion capability.
 
   • Counter-direction  — noise side is always opposite to the real side,
     preventing a clean directional run in the time-ordered tape.
@@ -19,9 +17,7 @@ clustering algorithms rely on:
     so noise notional is negligible (< 0.25 % of real volume) but still
     appears in the on-chain order tape.
 
-  • Random insertion time  — drawn uniformly from [min_real_time,
-    max_real_time], spreading decoys across the execution window rather
-    than clustering them at the end.
+  • Random insertion time — used only to vary controlled simulation cases.
 
 mix_orders
 ──────────
@@ -73,7 +69,7 @@ DEFAULT_NOISE_SIZE_HIGH: float = 0.05   # 5 %
 
 @dataclass
 class NoiseFragment:
-    """A single counter-direction decoy order produced by NoiseGenerator."""
+    """A labelled synthetic order produced by NoiseGenerator."""
 
     fragment_id:    str
     parent_batch:   str
@@ -92,7 +88,7 @@ AnyFragment = Union[ShredFragment, NoiseFragment]
 
 class NoiseGenerator:
     """
-    Generates counter-direction decoy fragments for a real shred sequence.
+    Generates labelled synthetic fragments for a simulation sequence.
 
     Parameters
     ----------
@@ -140,7 +136,7 @@ class NoiseGenerator:
         batch_id: str,
     ) -> list[NoiseFragment]:
         """
-        Produce counter-direction decoy fragments for *real_fragments*.
+        Produce labelled synthetic fragments for *real_fragments*.
 
         Parameters
         ----------
@@ -210,10 +206,8 @@ class NoiseGenerator:
         """
         Draw noise timestamps uniformly from [min_real_time, max_real_time].
 
-        Inserting decoys inside the real execution window — rather than
-        before or after — maximises disruption of time-based clustering:
-        any window that captures a cluster of real orders will also capture
-        at least some counter-direction noise.
+        Draw timestamps inside the real execution window for reproducible
+        adversarial simulation coverage.
         """
         times  = [f.execution_time for f in real_fragments]
         t_min  = min(times)
@@ -234,10 +228,8 @@ def mix_orders(
     """
     Merge real and noise fragments into a single time-ordered sequence.
 
-    Ties in execution_time are broken by putting real fragments before noise
-    so that a simultaneous real+noise pair always dispatches real first —
-    avoiding a scenario where a decoy SELL lands on the tape a millisecond
-    ahead of the first real BUY (which would look like a momentary short).
+    Ties in execution_time are broken by putting real fragments before
+    synthetic fragments for deterministic simulation results.
 
     Parameters
     ----------

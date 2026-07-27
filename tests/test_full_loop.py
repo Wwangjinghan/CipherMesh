@@ -54,15 +54,16 @@ import asyncio
 import httpx
 import pytest
 from httpx import ASGITransport
+import src.layer2_cow.app as app_module
 
 # ── module-level state shared between the app and this test ──────────────────
 from src.layer2_cow.app import (
-    COW_TICK_SECONDS,
     _batch_results,
     app,
     cow_ticker_loop,
     intent_queue,
 )
+from src.layer2_cow.db import close_db
 from src.privacy.proof_provider import (
     CIRCUIT_VERSION,
     MODEL_VERSION,
@@ -118,11 +119,18 @@ def _intent_payloads() -> list[dict]:
 
 
 @pytest.fixture(autouse=True)
-def _fixture_proof_environment(monkeypatch):
+def _fixture_proof_environment(monkeypatch, tmp_path):
+    asyncio.run(close_db())
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("PROOF_PROVIDER", "fixture")
+    monkeypatch.setattr(app_module, "COW_TICK_SECONDS", 0.0)
+    monkeypatch.setenv(
+        "LEDGER_DB_URL",
+        f"sqlite+aiosqlite:///{(tmp_path / 'full-loop.db').as_posix()}",
+    )
     reset_proof_provider_cache()
     yield
+    asyncio.run(close_db())
     reset_proof_provider_cache()
 
 
@@ -152,7 +160,7 @@ async def _run_full_loop() -> dict:
     intents = _intent_payloads()
 
     transport = ASGITransport(app=app)
-    ticker = asyncio.create_task(cow_ticker_loop())
+    ticker = None
 
     try:
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -170,19 +178,24 @@ async def _run_full_loop() -> dict:
                 f"expected {len(intents)} intents queued, got {intent_queue.qsize()}"
             )
 
+            ticker = asyncio.create_task(cow_ticker_loop())
             # ── wait for one tick (COW_TICK_SECONDS = 0.5 s) + safety margin
-            await asyncio.sleep(COW_TICK_SECONDS + 0.25)
+            for _ in range(100):
+                if _batch_results:
+                    break
+                await asyncio.sleep(0)
 
             # ── retrieve batch results ─────────────────────────────────────
             resp = await client.get("/batch_results")
             assert resp.status_code == 200
             results = resp.json()
     finally:
-        ticker.cancel()
-        try:
-            await ticker
-        except asyncio.CancelledError:
-            pass
+        if ticker is not None:
+            ticker.cancel()
+            try:
+                await ticker
+            except asyncio.CancelledError:
+                pass
 
     assert results, "expected at least one batch result in /batch_results"
     return results[-1]

@@ -55,11 +55,13 @@ async def _dispatch_intent(order: dict, layer2_url: str) -> dict:
     """
     payload = {
         "agent_id":    order.get("symbol", "layer1_agent"),
+        "symbol":      order.get("symbol", "UNKNOWN"),
         "side":        order["action"],
         "amount":      order["quantity"],
         "limit_price": order["entry_price"],
         "witness_hash": order["witness_hash"],
         "task_id": order["task_id"],
+        "trace_id": order["trace_id"],
         "order_id": order["order_id"],
         "nonce": order["nonce"],
         "model_version": order["model_version"],
@@ -67,6 +69,8 @@ async def _dispatch_intent(order: dict, layer2_url: str) -> dict:
         "proof_expires_at": order["proof_expires_at"],
         "public_inputs": order["public_inputs"],
         "proof_receipt": order["proof_receipt"],
+        "timestamp": order["timestamp"],
+        "schema_version": order["schema_version"],
     }
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(f"{layer2_url}/submit_intent", json=payload)

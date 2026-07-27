@@ -42,14 +42,14 @@ Router addresses (Ethereum mainnet)
   1inch AggregationRouterV6: 0x111111125421cA6dc452d289314280a0f8842A65
 
 Both are pre-loaded; the active backend is selected via the
-SWAP_BACKEND env var ("uniswap" | "1inch", default "uniswap").
+EXECUTION_ROUTER env var (MVP default and only enabled mode: "mock").
 Set SWAP_BACKEND=mock to run without a live RPC (useful in CI / tests).
 
 Environment variables
 ─────────────────────
   MNEMONIC          BIP-39 mnemonic (required unless mock mode)
   WEB3_RPC_URL      HTTP(S) RPC endpoint  (default: http://localhost:8545)
-  SWAP_BACKEND      "uniswap" | "1inch" | "mock"  (default: "uniswap")
+  EXECUTION_ROUTER  "mock" (live adapters are retained but disabled by the MVP)
   TOKEN_IN          ERC-20 address of the input token  (default: WETH)
   TOKEN_OUT         ERC-20 address of the output token (default: USDC)
   SLIPPAGE_BPS      Max slippage in basis points       (default: 50 = 0.5%)
@@ -215,6 +215,9 @@ class _MockRouter:
     ) -> str:
         multiplier = getattr(fragment, "gas_price_multiplier", 1.0)
         fake_hash  = "0x" + uuid.uuid4().hex + uuid.uuid4().hex[:8]
+        from_address = getattr(
+            account, "address", "0x0000000000000000000000000000000000000000"
+        )
         logger.info(
             "mock_router: fragment_id=%s side=%s amount=%.8f "
             "gas_mult=%.4f from=%s tx=%s",
@@ -222,7 +225,7 @@ class _MockRouter:
             fragment.side.value,
             fragment.amount,
             multiplier,
-            account.address,
+            from_address,
             fake_hash,
         )
         await asyncio.sleep(0)   # yield to event loop
@@ -453,7 +456,11 @@ class StealthDispatcher:
             or os.getenv("WEB3_RPC_URL", "http://localhost:8545")
         )
         self._backend = (
-            (backend or os.getenv("SWAP_BACKEND", "uniswap")).lower()
+            (
+                backend
+                or os.getenv("EXECUTION_ROUTER")
+                or os.getenv("SWAP_BACKEND", "mock")
+            ).lower()
         )
         self._token_in = AsyncWeb3.to_checksum_address(
             token_in or os.getenv("TOKEN_IN", USDC_ADDRESS)

@@ -217,9 +217,14 @@ def test_fixture_proof_gate_accepts_bound_receipt(fixture_provider):
     assert result.valid is True
 
 
-def test_submit_intent_verifies_fixture_and_queues(monkeypatch):
+def test_submit_intent_verifies_fixture_and_queues(monkeypatch, tmp_path):
+    asyncio.run(close_db())
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("PROOF_PROVIDER", "fixture")
+    monkeypatch.setenv(
+        "LEDGER_DB_URL",
+        f"sqlite+aiosqlite:///{(tmp_path / 'submit.db').as_posix()}",
+    )
     reset_proof_provider_cache()
     provider = app_module.get_proof_provider()
     intent = _intent(provider, 20, OrderSide.BUY, 0.5, 2_820.0)
@@ -227,6 +232,7 @@ def test_submit_intent_verifies_fixture_and_queues(monkeypatch):
     while not app_module.intent_queue.empty():
         app_module.intent_queue.get_nowait()
     response = asyncio.run(app_module.submit_intent(intent))
+    asyncio.run(close_db())
 
     assert response["queued"] is True
     assert response["proof_verified"] is True
@@ -268,6 +274,7 @@ def test_ledger_persist_and_rehydrate_is_independent(
     )
 
     async def _run():
+        await close_db()
         await init_db()
         try:
             settlement, accounts = _settlement_from(valid_intents)
@@ -295,6 +302,7 @@ def test_crash_recovery_is_independent(
     )
 
     async def _run():
+        await close_db()
         await init_db()
         try:
             first, first_accounts = _settlement_from(

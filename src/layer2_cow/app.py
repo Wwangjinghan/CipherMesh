@@ -8,11 +8,10 @@ Background loops
 ----------------
 _ticker()          — CoW order-book settlement (CowEngine); fires every
                      TICK_INTERVAL_SECONDS (default 60 s) per watched symbol.
-cow_ticker_loop()  — Batch-auction settlement (BatchAuctionEngine); fires
-                     every COW_TICK_SECONDS (default 0.5 s); drains the
-                     intent_queue, runs BatchAuctionEngine, logs per-intent
-                     fill results, and forwards NetExposure to the Layer-3
-                     routing stub.
+cow_ticker_loop()  — drains verified intents and atomically persists the
+                     BatchAuction settlement plus a non-zero ExecutionJob.
+execution_worker_loop() — claims durable jobs and dispatches Mock Router
+                     slices outside the Layer-2 settlement transaction.
 
 Endpoints
 ---------
@@ -49,8 +48,18 @@ from ..privacy.proof_provider import (
 )
 from .db import close_db, init_db
 from .engine import BatchAuctionEngine, BatchResult, CowEngine
+from .lifecycle import (
+    IntentConflictError,
+    execution_job_detail,
+    inspect_intent_replay,
+    lifecycle_by_trace,
+    load_unsettled_intents,
+    persist_batch_and_execution_jobs,
+    register_verified_intent,
+)
 from .ledger import LedgerState, persist_settlement, rehydrate_ledger
 from .models import Batch, InboundOrder, Intent, NetExposure, Settlement
+from ..layer3_stealth.worker import ExecutionWorker, validate_execution_environment
 
 logger = logging.getLogger(__name__)
 
@@ -70,24 +79,22 @@ intent_queue: asyncio.Queue[Intent] = asyncio.Queue()
 _witness_account: dict[str, str] = {}        # witness_hash → account_id
 _settlements: dict[str, Settlement] = {}     # settlement_id → Settlement
 _batch_results: list[BatchResult] = []       # recent BatchAuctionEngine results
+_intent_submission_lock = asyncio.Lock()
 
 
 # ── Layer-3 routing stub ──────────────────────────────────────────────────────
 
 async def route_net_exposure_to_layer3(net_exposure: NetExposure, batch_id: str) -> None:
     """
-    Placeholder for Layer-3 external liquidity routing.
+    Compatibility notification after the durable ExecutionJob is committed.
 
-    Called after every BatchAuctionEngine run with the residual NetExposure —
-    the unmatched directional position that could not be netted internally.
-    Layer 3 will route this to an external venue (e.g. a CLOB or AMM) to
-    complete the fill.  For now, the stub logs the exposure and returns.
+    This function performs no Router, RPC, wallet, or Layer-3 network call.
     """
     if net_exposure.amount < 1e-10:
         return  # perfectly balanced — nothing to route
     logger.info(
         "layer3_stub: batch_id=%s net_side=%s net_amount=%.8f "
-        "[pending Layer-3 implementation]",
+        "[durable execution job queued]",
         batch_id,
         net_exposure.side.value if net_exposure.side else "NONE",
         net_exposure.amount,
@@ -189,12 +196,21 @@ async def cow_ticker_loop() -> None:
             )
 
         # ── route residual to Layer 3 ──────────────────────────────────────
+        await persist_batch_and_execution_jobs(result, intents)
         await route_net_exposure_to_layer3(
             result.match_result.net_exposure, result.batch_id
         )
 
 
 # ── lifespan: start / stop background tasks ───────────────────────────────────
+
+async def execution_worker_loop() -> None:
+    """Poll durable jobs; Router work is outside the settlement transaction."""
+    worker = ExecutionWorker()
+    while True:
+        result = await worker.run_once()
+        await asyncio.sleep(0.1 if result.claimed else COW_TICK_SECONDS)
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -212,12 +228,16 @@ async def lifespan(_app: FastAPI):
             f"proof provider {health.provider} is not ready: {health.status}"
         )
 
+    validate_execution_environment()
     await init_db()
     await rehydrate_ledger(ledger)
+    for pending_intent in await load_unsettled_intents():
+        await intent_queue.put(pending_intent)
     logger.info("Ledger rehydrated from DB")
 
     ticker_task = asyncio.create_task(_ticker())
     cow_task    = asyncio.create_task(cow_ticker_loop())
+    worker_task = asyncio.create_task(execution_worker_loop())
     logger.info(
         "CoW ticker started  interval=%.0fs symbols=%s",
         TICK_INTERVAL_SECONDS, WATCHED_SYMBOLS,
@@ -229,7 +249,8 @@ async def lifespan(_app: FastAPI):
     # ── shutdown ──────────────────────────────────────────────────────
     ticker_task.cancel()
     cow_task.cancel()
-    for task in (ticker_task, cow_task):
+    worker_task.cancel()
+    for task in (ticker_task, cow_task, worker_task):
         try:
             await task
         except asyncio.CancelledError:
@@ -253,12 +274,7 @@ app = FastAPI(
 
 @app.post("/submit_intent", status_code=202)
 async def submit_intent(intent: Intent):
-    """
-    Verify a provider-neutral receipt, then enqueue the Layer-1 intent.
-
-    Missing proof material, invalid bindings, expired receipts, replayed
-    nonces, or provider misconfiguration are always rejected.
-    """
+    """Verify first, then atomically register and enqueue a durable intent."""
     if not intent.witness_hash:
         raise HTTPException(status_code=422, detail="witness_hash is required")
     required_bindings = {
@@ -311,38 +327,67 @@ async def submit_intent(intent: Intent):
             },
         ) from exc
 
-    try:
-        result = await asyncio.to_thread(provider.verify, receipt, expected)
-    except ProofProviderError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error_code": exc.error_code,
-                "message": exc.error_message,
-            },
-        ) from exc
-    if not result.valid:
-        logger.warning(
-            "proof_verification_rejected",
-            extra={
-                "event": "proof_verification_rejected",
-                "provider": result.provider,
-                "error_code": result.error_code,
-                "task_id": intent.task_id,
-                "order_id": intent.order_id,
-            },
-        )
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "error_code": result.error_code,
-                "message": result.error_message,
-            },
-        )
+    await init_db()
+    async with _intent_submission_lock:
+        try:
+            prior = await inspect_intent_replay(intent, receipt)
+        except IntentConflictError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"error_code": "INTENT_CONFLICT", "message": str(exc)},
+            ) from exc
+        if prior is not None:
+            return {
+                "queued": prior.status == "VERIFIED",
+                "idempotent_replay": True,
+                "order_id": prior.order_id,
+                "status": prior.status,
+                "settlement_id": prior.settlement_id,
+                "proof_verified": True,
+                "proof_provider": receipt.provider,
+            }
 
-    await intent_queue.put(intent)
+        try:
+            result = await asyncio.to_thread(provider.verify, receipt, expected)
+        except ProofProviderError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error_code": exc.error_code,
+                    "message": exc.error_message,
+                },
+            ) from exc
+        if not result.valid:
+            logger.warning(
+                "proof_verification_rejected",
+                extra={
+                    "event": "proof_verification_rejected",
+                    "provider": result.provider,
+                    "error_code": result.error_code,
+                    "task_id": intent.task_id,
+                    "order_id": intent.order_id,
+                },
+            )
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "error_code": result.error_code,
+                    "message": result.error_message,
+                },
+            )
+        try:
+            registration = await register_verified_intent(intent, receipt, result)
+        except IntentConflictError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"error_code": "INTENT_CONFLICT", "message": str(exc)},
+            ) from exc
+        if registration.created:
+            await intent_queue.put(intent)
     return {
-        "queued":      True,
+        "queued":      registration.status == "VERIFIED",
+        "idempotent_replay": not registration.created,
+        "order_id": registration.order_id,
         "queue_size":  intent_queue.qsize(),
         "agent_id":    intent.agent_id,
         "side":        intent.side.value,
@@ -385,6 +430,39 @@ async def list_batch_results(limit: int = Query(20, ge=1, le=200)):
 
 
 # ── CoW order-book endpoints ──────────────────────────────────────────────────
+
+@app.get("/lifecycle/{trace_id}")
+async def get_lifecycle(trace_id: str):
+    await init_db()
+    return await lifecycle_by_trace(trace_id)
+
+
+@app.get("/execution/jobs/{job_id}")
+async def get_execution_job(job_id: str):
+    await init_db()
+    detail = await execution_job_detail(job_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="execution job not found")
+    return detail
+
+
+@app.get("/settlements/{settlement_id}/execution")
+async def get_settlement_execution(settlement_id: str):
+    from sqlalchemy import select
+    from .db import ExecutionJobRow, get_session
+
+    await init_db()
+    async with get_session() as session:
+        ids = (
+            await session.execute(
+                select(ExecutionJobRow.execution_job_id).where(
+                    ExecutionJobRow.settlement_id == settlement_id
+                )
+            )
+        ).scalars().all()
+    details = [await execution_job_detail(job_id) for job_id in ids]
+    return [detail for detail in details if detail is not None]
+
 
 @app.get("/health")
 async def health():
