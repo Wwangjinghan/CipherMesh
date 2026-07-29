@@ -1,0 +1,9 @@
+experiment_id,case,scale,status,exit_code,runtime_seconds
+identity-current,identity,,FAILED,86,1.040602500001114
+identity-repo-path,identity,,SUCCEEDED,0,1.9219264000003022
+bollinger-current,bollinger,,FAILED,86,1.3987108000001172
+bollinger-repo-path,bollinger,,SUCCEEDED,0,2.733385999999882
+bollinger-scale-5,bollinger,5,SUCCEEDED,0,2.051711300000534
+bollinger-scale-7,bollinger,7,SUCCEEDED,0,2.1005592000001343
+bollinger-scale-9,bollinger,9,SUCCEEDED,0,2.0787025000008725
+business-current,business,,SUCCEEDED,0,2.3912407999996503

@@ -1,6 +1,5 @@
 from .witness_generator import generate_witness, Witness
 from .zk_model import BollingerBandModel, BBOutput, decode_signal, SIGNAL_BUY, SIGNAL_SELL, SIGNAL_HOLD
-from .ezkl_manager import EzklManager
 from .proof_provider import (
     ProofProvider,
     ProofRequest,
@@ -37,3 +36,10 @@ __all__ = [
     "build_proof_provider",
     "get_proof_provider",
 ]
+
+
+def __getattr__(name: str):
+    if name == "EzklManager":
+        from .ezkl_manager import EzklManager
+        return EzklManager
+    raise AttributeError(name)

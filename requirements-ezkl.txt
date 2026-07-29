@@ -1,0 +1,7 @@
+# One-time EZKL worker environment verified on Windows 11 / CPython 3.13.7.
+# Create: py -3.13 -m venv .venv-ezkl
+# Install: .venv-ezkl\Scripts\python -m pip install -r requirements-ezkl.txt
+ezkl==23.0.5
+torch==2.9.1
+onnx==1.21.0
+pydantic==2.11.9

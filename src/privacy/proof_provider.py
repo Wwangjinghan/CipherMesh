@@ -12,7 +12,6 @@ import hashlib
 import json
 import logging
 import os
-import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
@@ -588,13 +587,34 @@ class MockProofProvider(_BoundProvider):
 class EZKLProofProvider(_BoundProvider):
     name = "ezkl"
 
-    def __init__(self, manager: Any | None = None, work_dir: str | Path | None = None):
+    def __init__(
+        self,
+        manager: Any | None = None,
+        work_dir: str | Path | None = None,
+        *,
+        client: Any | None = None,
+        manifest_path: str | Path | None = None,
+        worker_python: str | Path | None = None,
+        timeout_seconds: float | None = None,
+    ):
         super().__init__()
-        if manager is None:
-            from .ezkl_manager import EzklManager
+        from .ezkl_worker_client import EzklWorkerClient
 
-            manager = EzklManager(work_dir=work_dir or "zk_artifacts")
-        self.manager = manager
+        artifact_root = Path(
+            work_dir or getattr(manager, "work_dir", None) or "zk_artifacts"
+        ).resolve()
+        self.client = client or EzklWorkerClient(
+            artifact_root=artifact_root,
+            python_executable=worker_python,
+            timeout_seconds=timeout_seconds or float(
+                os.getenv("EZKL_WORKER_TIMEOUT_SECONDS", "120")
+            ),
+        )
+        self.manifest_path = Path(
+            manifest_path
+            or os.getenv("EZKL_ARTIFACT_MANIFEST", "")
+            or artifact_root / CIRCUIT_VERSION / MODEL_VERSION / "manifest.json"
+        ).resolve()
 
     def prove(self, request: ProofRequest) -> ProofReceipt:
         prices = request.prover_inputs.get("prices")
@@ -604,15 +624,28 @@ class EZKLProofProvider(_BoundProvider):
                 error_code="PROVER_INPUTS_MISSING",
                 error_message="EZKL prover requires a prices sequence",
             )
-        proof_path = _call_ezkl(
-            "prove",
-            lambda: self.manager.gen_zk_proof(live_prices=prices),
-        )
-        proof = _call_ezkl(
-            "read_proof",
-            lambda: Path(proof_path).read_bytes().hex(),
-        )
+        from .ezkl_worker_client import EzklWorkerError
+
+        try:
+            worker_result = self.client.prove(
+                prices=list(prices),
+                manifest_path=self.manifest_path,
+                model_version=request.model_version,
+                circuit_version=request.circuit_version,
+            )
+        except EzklWorkerError as exc:
+            raise ProofProviderError(
+                provider=self.name, error_code=exc.code,
+                error_message=exc.summary, metadata=exc.metadata,
+            ) from exc
+        proof = worker_result.proof_hex
+        if not proof:
+            raise ProofProviderError(
+                provider=self.name, error_code="EZKL_OUTPUT_MISSING",
+                error_message="worker returned no proof",
+            )
         created_at = _now_ms()
+        response = worker_result.response
         return ProofReceipt(
             provider=self.name,
             proof=proof,
@@ -627,7 +660,16 @@ class EZKLProofProvider(_BoundProvider):
             created_at=created_at,
             expires_at=request.expires_at,
             proof_digest=_proof_digest(proof),
-            metadata={"backend": "ezkl"},
+            metadata={
+                "backend": "ezkl-worker",
+                "worker_environment_digest": response.worker_environment_digest,
+                "artifact_manifest_digest": self._manifest_digest(),
+                "proof_digest": response.proof_digest,
+                "public_input_digest": _sha256_text(
+                    _canonical_json(list(request.public_inputs))
+                ),
+                "verification_status": "not_yet_verified",
+            },
         )
 
     def verify(
@@ -647,40 +689,24 @@ class EZKLProofProvider(_BoundProvider):
                 verified_at=now,
             )
 
-        proof_path: Path | None = None
+        from .ezkl_worker_client import EzklWorkerError
+
         try:
-            with tempfile.NamedTemporaryFile(
-                prefix="ciphermesh-proof-",
-                suffix=".json",
-                delete=False,
-            ) as handle:
-                handle.write(proof_bytes)
-                proof_path = Path(handle.name)
-
-            def _verify() -> bool:
-                import ezkl
-
-                return bool(
-                    ezkl.verify(
-                        proof_path=str(proof_path),
-                        settings_path=str(self.manager.settings_path),
-                        vk_path=str(self.manager.vk_path),
-                        srs_path=str(self.manager.srs_path),
-                    )
-                )
-
-            valid = _call_ezkl("verify", _verify)
-        except ProofProviderError as exc:
+            worker_result = self.client.verify(
+                proof=proof_bytes,
+                manifest_path=self.manifest_path,
+                model_version=receipt.model_version,
+                circuit_version=receipt.circuit_version,
+            )
+            valid = bool(worker_result.response.verification_result)
+        except EzklWorkerError as exc:
             return _invalid_result(
                 self.name,
-                exc.error_code,
-                exc.error_message,
+                exc.code,
+                exc.summary,
                 verified_at=now,
                 metadata=exc.metadata,
             )
-        finally:
-            if proof_path is not None:
-                proof_path.unlink(missing_ok=True)
 
         if not valid:
             return _invalid_result(
@@ -694,25 +720,44 @@ class EZKLProofProvider(_BoundProvider):
             error_code=None,
             error_message=None,
             verified_at=now,
-            metadata={"backend": "ezkl"},
+            metadata={
+                "backend": "ezkl-worker",
+                "worker_environment_digest": (
+                    worker_result.response.worker_environment_digest
+                ),
+                "artifact_manifest_digest": self._manifest_digest(),
+            },
         )
 
+    def _manifest_digest(self) -> str:
+        from .ezkl_artifacts import load_and_validate_manifest
+
+        return load_and_validate_manifest(
+            self.manifest_path,
+            expected_circuit=CIRCUIT_VERSION,
+            expected_model=MODEL_VERSION,
+        ).manifest_digest
+
     def health_check(self) -> ProviderHealth:
-        paths = {
-            "compiled": self.manager.compiled_path,
-            "settings": self.manager.settings_path,
-            "proving_key": self.manager.pk_path,
-            "verifying_key": self.manager.vk_path,
-            "srs": self.manager.srs_path,
-        }
-        present = {name: Path(path).is_file() for name, path in paths.items()}
-        healthy = all(present.values())
+        from .ezkl_artifacts import load_and_validate_manifest
+
+        try:
+            manifest = load_and_validate_manifest(
+                self.manifest_path,
+                expected_circuit=CIRCUIT_VERSION,
+                expected_model=MODEL_VERSION,
+            )
+            healthy = True
+            metadata = {"artifact_manifest_digest": manifest.manifest_digest}
+        except Exception as exc:
+            healthy = False
+            metadata = {"manifest": "invalid", "cause_type": type(exc).__name__}
         return ProviderHealth(
             provider=self.name,
             healthy=healthy,
             status="ready" if healthy else "artifacts_missing",
             checked_at=_now_ms(),
-            metadata={"artifacts": present},
+            metadata=metadata,
         )
 
 
@@ -752,14 +797,25 @@ def build_proof_provider(
 
     if selected == "ezkl":
         configured_work_dir = work_dir or os.getenv("ZK_WORK_DIR")
-        if environment == "production" and configured_work_dir is None:
+        worker_python = os.getenv("EZKL_WORKER_PYTHON")
+        manifest_path = os.getenv("EZKL_ARTIFACT_MANIFEST")
+        if environment == "production" and (
+            configured_work_dir is None
+            or worker_python is None
+            or manifest_path is None
+        ):
             raise ProviderConfigurationError(
                 provider="ezkl",
                 error_code="EZKL_CONFIG_MISSING",
-                error_message="production requires an explicit ZK_WORK_DIR",
+                error_message=(
+                    "production requires ZK_WORK_DIR, EZKL_WORKER_PYTHON, "
+                    "and EZKL_ARTIFACT_MANIFEST"
+                ),
             )
         provider: ProofProvider = EZKLProofProvider(
-            work_dir=configured_work_dir or "zk_artifacts"
+            work_dir=configured_work_dir or "zk_artifacts",
+            worker_python=worker_python,
+            manifest_path=manifest_path,
         )
     elif selected == "fixture":
         provider = FixtureProofProvider(

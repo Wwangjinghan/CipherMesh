@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -240,7 +241,13 @@ class TestProviderConfiguration:
                 provider_name="ezkl",
             )
 
-    def test_production_missing_ezkl_artifacts_fails_closed(self, tmp_path):
+    def test_production_missing_ezkl_artifacts_fails_closed(
+        self, tmp_path, monkeypatch,
+    ):
+        monkeypatch.setenv("EZKL_WORKER_PYTHON", sys.executable)
+        monkeypatch.setenv(
+            "EZKL_ARTIFACT_MANIFEST", str(tmp_path / "manifest.json"),
+        )
         with pytest.raises(
             ProviderConfigurationError,
             match="PROVIDER_UNHEALTHY",

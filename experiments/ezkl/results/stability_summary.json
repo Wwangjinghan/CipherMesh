@@ -1,0 +1,44 @@
+{
+  "setup_seconds": 4.237556800000675,
+  "prove_seconds": {
+    "count": 5,
+    "mean": 2.962069340000016,
+    "p50": 2.9318942000008974,
+    "p95": 3.032757599999968
+  },
+  "verify_seconds": {
+    "count": 5,
+    "mean": 1.779633320000721,
+    "p50": 1.7817045000010694,
+    "p95": 1.792653500000597
+  },
+  "proof_sizes": [
+    24185,
+    24152,
+    24238,
+    24208,
+    24170
+  ],
+  "continuous_success_rate": 1.0,
+  "inputs": [
+    "BUY",
+    "HOLD",
+    "SELL",
+    "BUY",
+    "HOLD"
+  ],
+  "tampered_proof_rejected": true,
+  "concurrent_prove_count": 2,
+  "concurrent_proof_digests_unique": 2,
+  "artifact_sizes": {
+    "calibration.json": 379,
+    "kzg.srs": 4194564,
+    "manifest.json": 1539,
+    "model.compiled": 6878,
+    "model.onnx": 2068,
+    "pk.key": 157362195,
+    "settings.json": 2516,
+    "vk.key": 75207
+  },
+  "peak_memory": "unavailable"
+}

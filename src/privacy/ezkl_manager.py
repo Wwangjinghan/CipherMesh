@@ -173,6 +173,7 @@ class EzklManager:
         self,
         calibration_prices: Sequence[float] | None = None,
         force: bool = False,
+        calibrate: bool = True,
     ) -> Path:
         """
         Generate and calibrate ezkl circuit settings.
@@ -254,11 +255,32 @@ class EzklManager:
         # means the practical usable scale is ≤14 for prices ≈ 3.0; ezkl
         # discovers this automatically and records the chosen scale in the
         # output settings.json.
+        if calibrate:
+            self.calibrate_ezkl_settings(calibration_prices=calibration_prices)
+        return self.settings_path
+
+    def calibrate_ezkl_settings(
+        self,
+        calibration_prices: Sequence[float] | None = None,
+        *,
+        scales: list[int] | None = None,
+        max_logrows: int | None = None,
+    ) -> Path:
+        if calibration_prices is not None:
+            prices_list = [
+                p / _PRICE_NORMALIZER
+                for p in list(calibration_prices)[-self.window_size:]
+            ]
+            self.calibration_path.write_text(
+                json.dumps({"input_data": [prices_list]}), encoding="utf-8"
+            )
         res = ezkl.calibrate_settings(
             data=str(self.calibration_path),
             model=str(self.onnx_path),
             settings=str(self.settings_path),
             target="resources",
+            scales=scales,
+            max_logrows=max_logrows,
         )
         if not res:
             raise RuntimeError("ezkl.calibrate_settings returned False")
@@ -299,6 +321,21 @@ class EzklManager:
                     "Run export_onnx() and generate_ezkl_settings() first."
                 )
 
+        self.compile_circuit()
+        self.generate_srs()
+        return self.setup_keys()
+
+    def compile_circuit(self) -> Path:
+        res = ezkl.compile_circuit(
+            model=str(self.onnx_path),
+            compiled_circuit=str(self.compiled_path),
+            settings_path=str(self.settings_path),
+        )
+        if not res:
+            raise RuntimeError("ezkl.compile_circuit returned False")
+        return self.compiled_path
+
+    def generate_srs(self) -> Path:
         # ── generate SRS locally ───────────────────────────────────────────────
         # gen_srs performs a local KZG trusted-setup simulation — no network
         # access or event loop needed (unlike get_srs which requires Tokio).
@@ -314,19 +351,9 @@ class EzklManager:
 
         ezkl.gen_srs(srs_path=str(self.srs_path), logrows=logrows)
         logger.info("perform_setup: SRS ready at %s (logrows=%d)", self.srs_path, logrows)
+        return self.srs_path
 
-        # ── compile ONNX → internal circuit representation ─────────────────────
-        # ezkl 23.x requires compile_circuit before setup; setup/gen_witness/prove
-        # all operate on the compiled circuit, not the raw ONNX.
-        res = ezkl.compile_circuit(
-            model=str(self.onnx_path),
-            compiled_circuit=str(self.compiled_path),
-            settings_path=str(self.settings_path),
-        )
-        if not res:
-            raise RuntimeError("ezkl.compile_circuit returned False")
-        logger.info("perform_setup: compiled circuit → %s", self.compiled_path)
-
+    def setup_keys(self) -> tuple[Path, Path]:
         # ── setup: derive PK + VK ──────────────────────────────────────────────
         res = ezkl.setup(
             model=str(self.compiled_path),
@@ -408,6 +435,20 @@ class EzklManager:
         )
 
         # ── generate witness ───────────────────────────────────────────────────
+        self.generate_witness(live_prices)
+        return self.prove_witness()
+
+    def generate_witness(self, live_prices: Sequence[float]) -> Path:
+        prices = list(live_prices)
+        if len(prices) < self.window_size:
+            raise ValueError(
+                f"generate_witness requires ≥{self.window_size} prices, got {len(prices)}."
+            )
+        window = [p / _PRICE_NORMALIZER for p in prices[-self.window_size:]]
+        input_path = self.work_dir / "input.json"
+        input_path.write_text(
+            json.dumps({"input_data": [window]}), encoding="utf-8"
+        )
         res = ezkl.gen_witness(
             data=str(input_path),
             model=str(self.compiled_path),
@@ -418,8 +459,9 @@ class EzklManager:
         if not res:
             raise RuntimeError("ezkl.gen_witness returned False")
         logger.info("gen_zk_proof: witness written to %s", self.witness_path)
+        return self.witness_path
 
-        # ── generate proof ─────────────────────────────────────────────────────
+    def prove_witness(self) -> Path:
         res = ezkl.prove(
             witness=str(self.witness_path),
             model=str(self.compiled_path),
