@@ -96,7 +96,8 @@ def manifests() -> dict[str, AgentManifest]:
             capabilities={"market:read", "intent:submit", "lifecycle:read"},
             allowed_tools={"market_data.read", "intent.submit", "lifecycle.query"},
             accepted_artifact_types={"market.snapshot", "research.report", "quant.signal", "risk.decision"},
-            produced_artifact_types={"order.intent"}, private_context_types=set(),
+            produced_artifact_types={"intent.proposed", "order.intent"},
+            private_context_types=set(),
             privacy_level="INTERNAL",
         ),
     }

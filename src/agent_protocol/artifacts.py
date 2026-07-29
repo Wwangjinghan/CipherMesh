@@ -82,11 +82,29 @@ class OrderIntentPayload(_Payload):
     proof_receipt_reference: str
 
 
+class ProposedIntentPayload(_Payload):
+    order_id: str
+    side: Literal["BUY", "SELL"]
+    quantity: float = Field(gt=0)
+    symbol: str
+    max_slippage_bps: int = Field(ge=0)
+    source_signal_artifact: str
+    source_risk_artifact: str
+    source_constraint_capsule: str
+    expires_at: datetime
+
+    @field_validator("expires_at")
+    @classmethod
+    def aware_expiry(cls, value):
+        return require_aware(value, "expires_at")
+
+
 ArtifactPayload = (
     MarketSnapshotPayload
     | ResearchArtifactPayload
     | SignalArtifactPayload
     | RiskDecisionPayload
+    | ProposedIntentPayload
     | OrderIntentPayload
 )
 

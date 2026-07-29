@@ -1,9 +1,10 @@
 """
 Legacy-compatible CLI for the Bollinger pipeline.
 
-The recommended Agent entry point is
-``src.agent_protocol.run_fixed_collaboration``.  This CLI retains the original
-flags and behavior as a compatibility adapter during migration.
+The recommended persistent HITL entry point is
+``src.agent_runtime.DynamicAgentRuntime``.  The phase-4
+``src.agent_protocol.run_fixed_collaboration`` path and this CLI remain
+compatibility adapters during migration.
 
 Usage
 -----

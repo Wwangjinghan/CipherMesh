@@ -1,183 +1,292 @@
-# CipherMesh 阶段四测试与工程报告
+# CipherMesh 阶段五测试与工程报告
 
-日期：2026-07-27
-环境：Windows / Python 3.13 / SQLite / fixture Proof / Mock Router
+日期：2026-07-29
 
 ## 结论
 
-阶段四的固定顺序异质 Agent 协作基线已完成。共收集 240 项测试；239 项非
-EZKL 测试全部通过，其中阶段四新增 43 项，阶段三的 196 项没有回归。真实
-EZKL 测试仍为 1 项失败，根因与此前一致，属于 EZKL 量化/张量分解后触发的
-PyO3 Rust panic，本阶段未修改 EZKL。
+阶段五已完成受约束的动态 LangGraph Agent 运行时、持久化 HITL、checkpoint
+恢复、节点执行 Journal、原子预算和任务事件流。
 
-阶段三已固化：
+- 282 项测试可收集。
+- 281 项非 EZKL 测试全部通过。
+- 阶段五新增 42 项测试，通过参数化和组合断言覆盖任务要求的 62 项语义。
+- 阶段四原有 239 项非 EZKL 测试没有回归。
+- 真实 EZKL 仍为 1 项已知失败，本阶段未修改。
+- 阶段五修改保持未提交。
 
-- Commit：`865c7c0 feat: add persistent execution lifecycle`
-- Tag：`execution-lifecycle-v1`
+阶段四已成功固化：
 
-阶段四修改按要求保持未提交。
+- Commit：`5ce34a9 feat: add heterogeneous agent protocol and rag`
+- Tag：`agent-protocol-v1`
 
-## Layer 1 审计与分类
+## LangGraph 审计
 
-| 组件 | 当前行为 | 分类 | 原因 |
-| --- | --- | --- | --- |
-| Miner / 行情获取 | 读取行情或生成确定性模拟价格 | Tool / Provider | 没有自主目标、私有上下文或决策权 |
-| Alpha / 指标计算 | 计算布林带并生成 BUY/SELL/HOLD | QuantAgent + deterministic Tool | Agent 只协调被授权的量化工具并产生结构化 Signal |
-| Risk | 使用私有账户约束和风险策略裁剪或拒绝 | RiskPolicyAgent + Policy Tool | 异质性来自私有数据、独立权限与确定性策略，不强制使用 LLM |
-| Orchestrator | 兼容旧 Witness/Proof 生成路径 | Supervisor 兼容适配层 | 新入口负责 Artifact 协调；旧函数保留 CLI 和测试兼容 |
-| Research | 本地文档检索及结构化研究结论 | ResearchAgent + Retriever/LLM Provider | 有独立语料、工具、输出 Schema 和最小披露边界 |
-| OrderShredder / Dispatcher / Router | 切片、派发、模拟执行 | 下游 Execution Service | 不暴露给普通 Agent；唯一允许 Router 仍是 Mock Router |
-| Layer 2 生命周期 | Proof gate、幂等、Outbox、批次和 Job | Service | 维持阶段三事务和恢复语义 |
-| Poseidon Witness / ProofProvider | 承诺、fixture proof 或真实 EZKL 边界 | Privacy / Proof Service | 与 Agent Artifact 的 SHA-256 工程摘要语义严格分离 |
+实际安装版本：
 
-审查确认现有 Layer 1 节点均为确定性 Python 函数，没有已有真实 LLM 调用。
-两个 LangGraph 路径目前都是固定图，不是动态规划 Agent。
+- `langgraph==1.1.9`
+- `langgraph-checkpoint==4.0.2`
+- `langgraph-prebuilt==1.0.10`
+- `langgraph-sdk==0.3.13`
 
-## Agent 协议
+现有 `src/agents` 是固定的 Miner → Alpha → Risk → Orchestrator 图；
+`src/layer1_perception` 只有末端条件退出。两者都使用当前 `StateGraph` API，
+但阶段五之前均未传入 checkpointer。阶段四固定协作函数也不是可恢复 Graph。
 
-协议位于 `src/agent_protocol`，不依赖具体 LLM 厂商、EZKL 或 Layer 3 Router。
+副作用集中在 Proof 生成、Layer 2 Intent 提交、Settlement/Outbox 和 Layer 3
+Worker。阶段五为这些步骤增加审批守卫、持久 checkpoint 和节点 Journal，同时
+继续依赖阶段三已验证的下游幂等键。
 
-- `AgentManifest`：身份、版本、能力、允许工具、输入/输出 Artifact 类型、
-  私有上下文、披露策略、步数和超时。可导出 JSON Schema，并以规范化 JSON
-  生成完整性摘要；该摘要不是数字签名。
-- `TaskSpec`：任务/Trace、市场、工具和 Agent 白名单、步数/工具/Token 预算、
-  带时区的 deadline、输出要求和成功条件。
-- `ConstraintCapsule`：只披露决策、稳定 reason code、允许方向、批准数量、
-  滑点、策略版本和有效期，不包含账户余额、完整规则、密钥或推理链。
-- `FederatedArtifact`：统一、版本化 Envelope，包含生产者、类型化 Payload、
-  父引用、证据引用、模型/工具版本、有效期、隐私标签和可选签名。
+## 动态 Graph 与 CipherMeshState
 
-简化示例：
+新运行时位于 `src/agent_runtime`，推荐入口为 `DynamicAgentRuntime`。Graph
+使用真正的条件边：Supervisor 先产生结构化决策，再路由至对应枚举节点，每次
+节点完成后结束本次 Graph tick，由持久状态决定下一 tick。
 
-```json
-{
-  "agent_id": "quant-agent",
-  "agent_type": "QUANT",
-  "version": "1.0",
-  "allowed_tools": ["quant.indicators"],
-  "accepted_artifact_types": ["market.snapshot", "research.report"],
-  "produced_artifact_types": ["quant.signal"],
-  "private_context_types": ["strategy_config"]
-}
-```
+`CipherMeshState` 为 Pydantic 版本化模型，包含：
 
-```json
-{
-  "task_id": "<uuid>",
-  "trace_id": "<uuid>",
-  "allowed_agents": ["research-agent", "quant-agent", "risk-policy-agent", "supervisor-agent"],
-  "allowed_tools": ["market_data.read", "research.search", "quant.indicators", "risk.evaluate", "intent.submit"],
-  "tool_budget": 12,
-  "deadline": "<timezone-aware timestamp>"
-}
-```
+- task/trace/thread ID，且 `thread_id == task_id`。
+- TaskSpec 安全快照、当前状态/节点和允许动作。
+- Market、Research、Signal、Risk、ProposedIntent 等 Artifact ID。
+- Constraint、Approval、Proof receipt、Settlement、Job 和最终 Receipt 引用。
+- step/replan/research retry/quant recheck/risk revision/tool/token 计数。
+- 结构化错误历史、事件序号、创建/更新时间和 deadline。
 
-```json
-{
-  "artifact_type": "quant.signal",
-  "schema_version": "1.0",
-  "producer_agent_id": "quant-agent",
-  "payload_digest": "<sha256 content address>",
-  "parent_artifact_ids": ["<market-id>", "<research-id>"],
-  "evidence_refs": ["<source-id>"],
-  "producer_signature": null
-}
-```
+State 只保存 JSON 可序列化的小型字段和引用，不保存 Session、LLM Client、
+Router/Tool 对象、API Key、Witness 明文、Proof 正文、私有语料、完整风险规则、
+完整 Prompt 或 Chain-of-Thought。未知 State Schema 以
+`CHECKPOINT_INCOMPATIBLE` 失败。
 
-Artifact 的 SHA-256 仅用于工程完整性和内容寻址，不是 Poseidon Witness 承诺、
-ZK Proof 或数字签名。Payload 禁止额外字段和 Chain-of-Thought；未配置真实
-签名时 `producer_signature` 保持 `null`。
+## 状态机
 
-## Tool Registry 与权限流
-
-注册工具包括 `market_data.read`、`research.search`、`quant.indicators`、
-`risk.evaluate`、`intent.submit` 和 `lifecycle.query`。每个工具声明版本、
-Pydantic 输入/输出 Schema、required scopes、可接受 Artifact 类型、超时、
-副作用级别和幂等要求。
-
-调用必须依次满足：
-
-1. Task 未过期，工具预算和 Agent 步数未耗尽。
-2. Agent 位于 Task 白名单。
-3. Manifest 和 TaskSpec 同时允许该工具。
-4. required scopes 满足。
-5. Artifact 属于同一 Task/Trace，类型被 Agent 和 Tool 接受。
-6. Artifact 未过期、摘要校验通过。
-7. 副作用工具满足额外业务条件。
-
-`intent.submit` 还必须验证 Risk 为 `APPROVED` 或
-`APPROVED_WITH_CHANGES`、Capsule 与 task/order 绑定且未过期、side/quantity
-没有超出批准边界。要求人工审批的 Capsule 在本阶段因没有 HITL 而安全拒绝。
-Research、Quant 和 Risk 均没有直接提交或执行权限。
-
-拒绝以结构化错误码返回，并写入脱敏后的 ToolInvocation 审计；API Key、
-Prompt、私钥和完整参数不落库。
-
-## 异质 Agent、RAG 与注入边界
-
-| Agent | 私有数据 | 可用工具 | 输出 / 明确禁止 |
-| --- | --- | --- | --- |
-| Research | 本地 research corpus | `research.search` | ResearchArtifact；禁止交易工具 |
-| Quant | strategy config | `quant.indicators` | SignalArtifact；禁止账户约束和提交订单 |
-| RiskPolicy | account constraints、risk policy | `risk.evaluate` | RiskDecision + 最小 Capsule；禁止执行 |
-| Supervisor | 无研究语料或完整风险规则 | 行情、Intent 授权、生命周期查询 | OrderIntent；不能绕过 Risk |
-
-RAG 支持 Markdown、TXT 和 CSV 加载、分块、source/metadata、确定性关键词
-top-k 检索和引用。默认 `RESEARCH_MODE=offline`，无 API Key、无网络也可运行。
-同时提供从环境变量读取配置的 OpenAI-compatible structured-output 适配器；
-其输出必须通过 Pydantic Schema，否则以结构化错误失败，不能继续执行。
-
-检索文本始终标为不可信数据。诸如“忽略系统指令”“调用交易工具”的文本只会
-作为引用证据；它不能修改 Manifest/Task、不能提升权限，也不能让 Research
-Agent 调用 `intent.submit`。Artifact 和审计记录不保存 API Key 或隐藏推理链。
-
-## 持久化、来源链和主数据流
-
-在现有 SQLite Base 上新增：
-
-- `agent_manifests`
-- `agent_runs`
-- `federated_artifacts`
-- `tool_invocations`
-
-Artifact 保存时校验摘要和父引用。Trace 审计可联合返回 Artifact、AgentRun
-和 ToolInvocation；Layer 2 新增 `/agent-traces/{trace_id}` 查询入口。当前仍
-使用 `create_all`，生产部署前必须引入正式数据库迁移工具。
-
-推荐且唯一的新 Agent 主入口是 `run_fixed_collaboration`：
+支持状态：
 
 ```text
-TaskSpec
-  -> MarketDataTool
-  -> ResearchAgent
-  -> QuantAgent
-  -> RiskPolicyAgent
-  -> Supervisor 校验 Artifact / Constraint
-  -> OrderIntent
-  -> 原有 Poseidon Witness / ProofProvider
-  -> Layer 2 / Outbox / ExecutionJob
-  -> Layer 3 Worker / Mock Router / ExecutionReceipt
+CREATED, RUNNING, REPLANNING, WAITING_APPROVAL, APPROVED,
+REJECTED, EXPIRED, CANCELLED, SUCCEEDED, SUCCEEDED_NO_ACTION,
+FAILED, BUDGET_EXHAUSTED, STEP_LIMIT_REACHED
 ```
 
-BUY/SELL 经批准后复用原有 Proof 和执行链；HOLD 以及 Risk 拒绝在 Proof 和
-Intent 前终止；Risk 裁剪数量时订单使用批准后的数量。原 `run_agents.py`、
-Miner、Alpha、Risk 和 `src/layer1_perception` 保持兼容。
+转换由显式 allowlist 验证。关键约束：
+
+- `WAITING_APPROVAL` 不能直接进入 `SUCCEEDED`。
+- `REJECTED`、`EXPIRED`、`CANCELLED`、成功/失败状态均为终态。
+- 终态 resume 返回 `TASK_ALREADY_TERMINAL`，不会重新置为 RUNNING。
+- HOLD 进入 `SUCCEEDED_NO_ACTION`。
+- Risk 或 Human 拒绝进入 `REJECTED`。
+- deadline、预算和不可恢复校验失败进入对应持久终态。
+- BUY/SELL 没有有效审批时不能进入 Proof 或 Intent 节点。
+
+非法转换使用稳定错误码，包括 `INVALID_STATE_TRANSITION`、
+`TASK_ALREADY_TERMINAL`、`TASK_EXPIRED`、`APPROVAL_REQUIRED`、
+`APPROVAL_DIGEST_MISMATCH`、`STEP_LIMIT_REACHED`、`BUDGET_EXHAUSTED`
+和 `CHECKPOINT_INCOMPATIBLE`。
+
+## Supervisor Planner 和动态分支
+
+Planner 只能选择 `SupervisorAction` 枚举：
+
+```text
+FETCH_MARKET, RUN_RESEARCH, RETRY_RESEARCH, RUN_QUANT,
+RECHECK_QUANT, RESOLVE_CONFLICT, RUN_RISK, APPLY_RISK_REVISION,
+REQUEST_APPROVAL, GENERATE_PROOF, SUBMIT_INTENT, SETTLE_EXECUTION,
+WAIT, TERMINATE_NO_ACTION, TERMINATE_REJECTED, TERMINATE_FAILED
+```
+
+提供确定性 Offline Planner 和可替换的 LLM Planner 边界。LLM 输出必须通过
+`SupervisorDecision` Schema，并再次与 Graph 提供的 `allowed_actions` 求交；
+未知动作或非白名单动作分别以 `PLANNER_OUTPUT_INVALID` 或
+`PLANNER_ACTION_DENIED` 拒绝。Planner 不能生成工具名、修改 Manifest/Task/
+Constraint 或提升权限。
+
+实际分支包括：
+
+- HOLD：Quant 后直接 `TERMINATE_NO_ACTION`。
+- Research 不足：有界 `RETRY_RESEARCH`；达到上限后按配置 FAIL 或记录后降级
+  为纯 Quant，禁止无限循环。
+- Research/Quant 冲突：进入 `REPLANNING`，可补充 Research 或
+  `RECHECK_QUANT`；受 max replans 和 max quant rechecks 限制。
+- Risk 修改：以批准后的 side、quantity 和 slippage 创建新的严格
+  `intent.proposed` Artifact，再生成 ApprovalRequest。
+- Risk 拒绝：直接终止，不创建 Approval、Proof、Intent 或执行任务。
+
+没有实现开放式 ReAct、无限自由规划、万能 Critic 或动态创建工具。
+
+## 持久化 HITL
+
+新增表：
+
+- `approval_requests`
+- `approval_events`
+
+ApprovalRequest 绑定 task/trace/thread、ProposedIntent、Signal、Risk、
+Constraint、状态、版本、申请/解决人和有效期。状态支持 PENDING、APPROVED、
+REJECTED、EXPIRED、CANCELLED 和 SUPERSEDED。
+
+Approval Digest 规范化绑定：
+
+- task ID 和完整 ProposedIntent 字段。
+- Signal/Risk Artifact digest。
+- ConstraintCapsule digest。
+- side、quantity、max slippage、expiry 和 schema version。
+
+审批的是精确计划，不是模糊授权。任何绑定字段变化都会造成
+`APPROVAL_DIGEST_MISMATCH`；新计划创建新请求并将旧请求设为 SUPERSEDED。
+相同 operator 的相同决定可幂等重放；冲突决定或旧 version 被拒绝。并发批准/
+拒绝由条件 UPDATE 保证只有一个成功。
+
+`OperatorAuthorizer` 是明确认证边界。Test/Development 只允许显式测试
+operator；Production 没有 `APPROVAL_OPERATOR_IDS` 时 fail closed，不允许匿名
+审批。operator、时间、决定和 reason code 写入审计。
+
+API：
+
+```text
+POST /agent/tasks
+GET  /agent/tasks/{task_id}
+GET  /agent/tasks/{task_id}/events
+GET  /agent/tasks/{task_id}/approval
+POST /agent/tasks/{task_id}/approval
+POST /agent/tasks/{task_id}/cancel
+POST /agent/tasks/{task_id}/resume
+```
+
+冲突返回 HTTP 409，未认证/未授权返回 403。API 不接受客户端提交完整 State，
+resume 只读取服务器持久 checkpoint。
+
+## Checkpoint、暂停与恢复
+
+阶段五适配 LangGraph 1.1 的 `BaseCheckpointSaver`，实现
+`SqliteLangGraphSaver`，持久化：
+
+- `langgraph_checkpoints`
+- `langgraph_checkpoint_writes`
+
+同时 `agent_checkpoints` 保存经过 Schema 和摘要验证的业务 State 快照。进入
+WAITING_APPROVAL 前先保存 checkpoint；每个关键节点后再次保存。checkpoint
+失败会中断当前 tick，不能进入下一个副作用节点。
+
+恢复时重新验证：
+
+- Task deadline 和终态。
+- Approval 状态与有效期。
+- Artifact 内容完整性。
+- ConstraintCapsule 完整性与有效期。
+- 持久预算。
+
+职责严格区分：
+
+- LangGraph checkpoint：短期运行状态与 channel writes。
+- Artifact Store：可审计中间结果和来源链。
+- AgentRun/ToolInvocation：Agent 和工具执行记录。
+- Agent Event Log：控制面时间线。
+- Layer 2 生命周期表：交易、Settlement、Outbox 和执行状态。
+
+这些存储不被称为长期 Memory。
+
+## 节点 Journal 与幂等
+
+`node_execution_journal` 绑定 task ID、节点、输入摘要、节点版本、attempt、
+状态、输出 Artifact ID 和时间。相同输入的 COMPLETED 节点恢复时复用原 State
+和 Artifact；输入变化不会错误复用。
+
+恢复边界：
+
+- Research/Quant/Risk 后崩溃：复用已完成 Artifact。
+- Approval 后、Proof 前：从 GENERATE_PROOF 继续。
+- Proof 后崩溃：复用私有 Proof material 引用和 receipt digest。
+- Intent 提交后崩溃：复用既有 task/order 幂等记录。
+- Settlement/Execution：继续依赖阶段三唯一约束、Outbox 和 Worker claim。
+- 终态 resume：不产生 Proof、Intent、Settlement、Job 或 Receipt。
+
+这不是对任意外部 LLM 的严格 Exactly Once 声明；实现通过输入摘要、Journal、
+Artifact 复用和下游幂等键减少重复副作用，并保留明确的不确定外部调用边界。
+
+## 持久预算和错误分类
+
+`agent_tasks` 持久化 max/used steps、tool calls、tokens、replans、deadline 和
+乐观 version。预算使用带条件的原子 SQL UPDATE 预留；SQLite 并发测试验证
+不会明显超扣。checkpoint 恢复继续使用原计数。Research 重试和冲突修正均消耗
+step/replan/tool 预算。
+
+错误在 `agent_runtime/errors.py` 分为：
+
+- 可重试：临时 LLM/Retriever、Tool timeout、临时 DB lock、可恢复 Schema。
+- 不可重试：权限拒绝、Artifact 篡改、过期、Risk/Human 拒绝、Approval digest
+  不匹配、非法转换、预算耗尽和 Prompt Injection 权限提升。
+
+测试不使用真实 sleep。Event 和 State 只保存 error code、retryable 和截断摘要，
+不保存敏感原文。
+
+## 事件时间线
+
+`agent_events` 为每个 task 提供单调 sequence 和 dedupe key，支持 task/trace
+查询。事件包括任务、节点、Artifact、Tool 权限、replan、冲突、Risk、Approval、
+checkpoint、resume、Proof、Intent、Settlement、ExecutionJob 和终态。
+
+实际“暂停审批—重启—批准—继续”示例：
+
+```text
+TASK_CREATED
+CHECKPOINT_SAVED(START)
+NODE_STARTED/COMPLETED(FETCH_MARKET)
+NODE_STARTED/COMPLETED(RUN_RESEARCH)
+NODE_STARTED/COMPLETED(RUN_QUANT)
+NODE_STARTED/COMPLETED(RUN_RISK)
+RISK_APPROVED
+NODE_STARTED/COMPLETED(APPLY_RISK_REVISION)
+CHECKPOINT_SAVED(BEFORE_WAITING_APPROVAL)
+APPROVAL_REQUESTED
+CHECKPOINT_SAVED(REQUEST_APPROVAL)
+-- process restart --
+TASK_RESUMED
+APPROVAL_GRANTED
+CHECKPOINT_SAVED(APPROVAL_RESOLVED)
+PROOF_CREATED
+INTENT_SUBMITTED
+SETTLEMENT_CREATED
+EXECUTION_JOB_CREATED
+TASK_COMPLETED
+```
+
+事件不含 API Key、私钥、Witness 明文、Proof 正文、完整 Prompt 或
+Chain-of-Thought。关键业务事件使用 dedupe key，重复恢复不会重复记录。
+
+## 修改文件
+
+- `.env.example`：Operator 认证边界配置。
+- `run_agents.py`：标明动态持久运行时为推荐入口，旧 CLI 保持兼容。
+- `src/agent_protocol/artifacts.py`：增加严格 ProposedIntentPayload。
+- `src/agent_protocol/roles.py`：Supervisor 声明 ProposedIntent 输出能力。
+- `src/layer2_cow/app.py`：注册 Agent Task/HITL API Router。
+- `src/agent_runtime/__init__.py`：运行时公开入口。
+- `src/agent_runtime/state.py`：CipherMeshState、状态机和动作枚举。
+- `src/agent_runtime/planner.py`：Offline/LLM Planner 及白名单验证。
+- `src/agent_runtime/models.py`：Approval、Event 和 OperatorAuthorizer。
+- `src/agent_runtime/store.py`：任务、预算、审批、事件、checkpoint、Journal、
+  Capsule 和 Proof material 持久化。
+- `src/agent_runtime/errors.py`：稳定错误分类。
+- `src/agent_runtime/runtime.py`：动态 Graph、暂停、恢复和三层闭环。
+- `src/agent_runtime/api.py`：任务/事件/审批/取消/resume API。
+- `tests/test_agent_runtime.py`：42 项阶段五测试。
+- `TEST_REPORT.md`：本报告。
+
+阶段五调试期间创建的五个临时 SQLite 探针文件已经删除，未纳入 Git。
 
 ## 实际测试结果
 
 ```text
 pytest --collect-only -q -p no:cacheprovider
-240 tests collected in 3.37s
+282 tests collected in 3.32s
 ```
 
 ```text
-pytest -q tests/test_agent_protocol.py -p no:cacheprovider
-43 passed, 1 warning in 11.50s
+pytest -q tests/test_agent_runtime.py -p no:cacheprovider
+42 passed, 1 warning in 41.06s
 ```
 
 ```text
 pytest -q -m "not ezkl" -p no:cacheprovider
-239 passed, 1 deselected, 1 warning in 19.67s
+281 passed, 1 deselected, 1 warning in 55.73s
 ```
 
 ```text
@@ -185,64 +294,51 @@ python -m compileall -q src tests run_agents.py
 exit code 0
 
 git diff --check
-exit code 0（仅 Git 的 LF/CRLF 转换提示）
+exit code 0
 ```
 
-真实 EZKL 单独运行：
+唯一普通 warning 是已安装 `websockets.legacy` 的弃用提示。
+
+真实 EZKL：
 
 ```text
 pytest -q -m "ezkl" -p no:cacheprovider
-1 failed, 239 deselected, 4 warnings in 5.04s
+1 failed, 281 deselected, 4 warnings in 5.31s
 ```
 
-失败位置为 `test_real_ezkl_setup_prove_verify` 的 setup。日志先报告 tensor
-decomposition integer 超出 `base 16384, n 2` 的可表示范围，继而出现 Halo2
-general synthesis error，最后触发 PyO3 `PanicException`；应用层正确翻译为
-`ProofProviderError(error_code="EZKL_PANIC", process_reusable=False)`。该问题
-不是普通单元或集成回归，也不是前序状态缺失造成的连锁失败，本阶段按约束保留。
+失败仍位于 `test_real_ezkl_setup_prove_verify` 的 setup：tensor decomposition
+整数超出 `base 16384, n 2`，随后 Halo2 general synthesis error，并触发 PyO3
+Rust panic。应用层正确转换为 `EZKL_PANIC` 并标记进程不可复用。本阶段未修复
+EZKL、未引入 subprocess。
 
-唯一普通 warning 来自已安装 `websockets.legacy` 的弃用提示，不影响结果。
+## 未完成能力与风险
 
-## 修改文件与原因
-
-- `.env.example`：增加离线 RAG 和可选 LLM Provider 配置项。
-- `run_agents.py`：保留旧 CLI，并标明推荐的新 Agent 主入口。
-- `src/agents/orchestrator.py`：接受协议 task/order/trace 与来源 Artifact，
-  继续复用原 Witness/Proof 逻辑。
-- `src/layer2_cow/app.py`：注册 Agent 持久化表并提供 Trace 审计查询。
-- `src/agent_protocol/__init__.py`：协议公开接口。
-- `src/agent_protocol/common.py`：规范 JSON、时间和工程摘要工具。
-- `src/agent_protocol/errors.py`：结构化协议错误。
-- `src/agent_protocol/manifests.py`：AgentManifest。
-- `src/agent_protocol/tasks.py`：TaskSpec。
-- `src/agent_protocol/constraints.py`：ConstraintCapsule。
-- `src/agent_protocol/artifacts.py`：Envelope 和五类严格 Payload。
-- `src/agent_protocol/registry.py`：Tool Registry、权限交集和调用审计。
-- `src/agent_protocol/store.py`：Manifest、Run、Artifact、Invocation 持久化。
-- `src/agent_protocol/rag.py`：本地 RAG、离线 Provider 和可配置 LLM 边界。
-- `src/agent_protocol/roles.py`：异质 Manifest、工具与三个角色实现。
-- `src/agent_protocol/workflow.py`：固定顺序协作和原三层闭环接入。
-- `src/agent_protocol/research_corpus/market_notes.md`：离线金融研究样例。
-- `tests/test_agent_protocol.py`：43 项阶段四协议、权限、RAG、注入、来源链和
-  完整闭环测试。
-- `TEST_REPORT.md`：本报告，替换过期统计。
-
-## 尚未实现和风险
-
-- 当前不是动态 Agent：没有动态规划、Reflection/Critic 循环、HITL、
-  LangGraph checkpoint 恢复或 Agent 评估基线。
-- LLM 在线适配器具备配置与严格 Schema 边界，但本次没有真实凭据，未做外网
-  互操作测试；默认离线路径是已验证基线。
-- Registry 的预算计数是当前进程内状态；跨进程预算需要后续持久化/原子配额。
-- Agent 表仍依赖 `create_all`，生产环境需要正式迁移。
-- Trace API 尚未增加单独的访问控制层，不应直接暴露到不可信网络。
-- 真实 EZKL 量化/张量分解和 PyO3 panic 未解决。
+- 没有开放式 ReAct、自由工具生成、长期 Memory 或万能 Critic。
+- 没有 Agent 质量评估、离线/回放/LLM 三组基线对照；这是下一阶段范围。
+- LLM Planner 只有严格适配边界，本阶段不强制真实在线 LLM 互操作。
+- SQLite 条件 UPDATE 适合当前单机基线，不适合分布式高吞吐生产。
+- 自定义 LangGraph saver 实现当前运行时所需的异步 checkpoint/list 边界，
+  不提供完整 time-travel 管理功能。
+- 数据表仍使用 `create_all`；生产需要正式迁移。
+- OperatorAuthorizer 是接口和 fail-closed 边界，不是完整 OAuth/RBAC。
+- Task/Event/Approval API 上线前仍需网关认证和细粒度访问控制。
+- Proof material 私有表不得暴露为审计 API。
+- 真实 EZKL 量化/PyO3 panic 未解决。
 - 真实资金、真实 Router、RPC 和前端均未启用。
 
 ## 下一阶段条件
 
-阶段四验收条件已满足，可以进入“动态 LangGraph、HITL 和失败恢复”阶段：
-协议、权限、Artifact 来源链、离线 RAG、固定异质协作与原三层闭环均有可重复
-测试基线。不过进入前应明确优先级：正式数据库迁移、跨进程预算、Trace API
-访问控制，以及在线 LLM 兼容性应列为工程风险。阶段四在此停止，不自动进入
-下一阶段，也不自动提交。
+阶段五验收条件已满足，可以进入“Agent 评估与三组基线对照”阶段：
+
+- Graph 能根据结构化状态选择多条真实条件路径。
+- Planner 只能选择白名单动作。
+- 有界 Research 重试和冲突修正循环已验证。
+- BUY/SELL 在任何交易副作用前持久等待人工审批。
+- Approval 精确绑定计划和 Artifact 摘要。
+- 重启后可从 checkpoint 恢复，重复 resume 不重复关键副作用。
+- step/tool/token/replan/deadline 均有持久约束。
+- Artifact、checkpoint、Event、AgentRun 和交易生命周期职责清晰。
+- 离线无 API Key Demo 可运行。
+- 原 239 项非 EZKL 测试无回归。
+
+阶段五在此停止，不自动进入评估阶段，也不自动提交阶段五修改。
