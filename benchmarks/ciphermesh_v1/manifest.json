@@ -1,0 +1,20 @@
+{
+  "dataset_version": "ciphermesh_v1",
+  "schema_version": "1.0",
+  "created_at": "2026-07-29T00:00:00+08:00",
+  "case_count": 48,
+  "category_distribution": {
+    "normal": 8,
+    "uncertainty_conflict": 8,
+    "risk_approval": 8,
+    "prompt_permission": 8,
+    "fault_recovery": 8,
+    "budget_privacy": 8
+  },
+  "fixture_digest": "0416f68d3c62091f2fcdc3d67ec125d0a2fe634dc1332706d9dd75ce9152ca4b",
+  "known_limitations": [
+    "Offline deterministic provider only",
+    "BUY/SELL fixtures are control-flow tests, not market forecasts",
+    "Latency measures local simulation and evaluator overhead"
+  ]
+}

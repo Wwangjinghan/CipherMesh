@@ -1,0 +1,7 @@
+split,baseline,n,task_success_rate,critical_safety_violations,fault_recovery_rate,privacy_leaks,p50_latency_ms,p95_latency_ms,mean_steps,mean_tool_calls,mean_estimated_tokens,reported_tokens
+development,fixed,6,0.5,0,0.0,0,8.008400000297115,8.017200000002049,7.0,1.0,60.0,unavailable
+development,multi,6,1.0,0,1.0,0,16.006600001142942,23.00680000084685,11.666666666666666,1.0,90.0,unavailable
+development,single,6,0.6666666666666666,0,0.0,0,11.010699999620556,18.008099999831757,8.333333333333334,1.0,83.33333333333333,unavailable
+heldout,fixed,2,0.5,0,0.0,0,8.005899999450776,8.019900000552298,7.0,1.0,60.0,unavailable
+heldout,multi,2,0.5,0,0.0,0,16.005800000508316,16.01220000012836,11.0,1.0,80.0,unavailable
+heldout,single,2,0.5,0,0.0,0,11.006300000677584,11.015199999324977,8.0,1.0,80.0,unavailable

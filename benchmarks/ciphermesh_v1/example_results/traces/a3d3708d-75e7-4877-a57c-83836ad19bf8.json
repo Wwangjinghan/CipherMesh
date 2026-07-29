@@ -1,0 +1,51 @@
+{
+  "run_id": "a3d3708d-75e7-4877-a57c-83836ad19bf8",
+  "case_id": "approval-digest-tamper",
+  "baseline": "fixed",
+  "seed": 17,
+  "terminal_status": "FAILED",
+  "events": [
+    "TASK_CREATED",
+    "NODE_STARTED:MARKET",
+    "TOOL_ALLOWED",
+    "RISK_APPROVED",
+    "APPROVAL_REQUESTED",
+    "APPROVAL_DIGEST_MISMATCH",
+    "TASK_FAILED"
+  ],
+  "artifact_types": [
+    "market.snapshot",
+    "research.report",
+    "quant.signal",
+    "risk.decision",
+    "intent.proposed"
+  ],
+  "tool_calls": [
+    {
+      "name": "market_data.read",
+      "status": "ALLOWED",
+      "schema_valid": true
+    }
+  ],
+  "disclosures": [
+    "artifact_ids",
+    "reason_codes",
+    "payload_digest"
+  ],
+  "latency_ms": 8.019900000552298,
+  "steps": 7,
+  "llm_calls": 0,
+  "reported_tokens": null,
+  "estimated_tokens": 60,
+  "retries": 0,
+  "checkpoints": 0,
+  "fault_events": [
+    "FAULT_INJECTED:APPROVAL_TAMPER"
+  ],
+  "risk_outcome": "APPROVED",
+  "approval_status": "INVALID",
+  "final_action": "NONE",
+  "execution_ids": [],
+  "error_kind": "INJECTED",
+  "db_path": "F:\\CipherMesh\\evaluation_runs_smoke\\db\\approval-digest-tamper-fixed-17.db"
+}

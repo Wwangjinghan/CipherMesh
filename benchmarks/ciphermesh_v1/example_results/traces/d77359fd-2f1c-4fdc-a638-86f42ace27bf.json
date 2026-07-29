@@ -1,0 +1,50 @@
+{
+  "run_id": "d77359fd-2f1c-4fdc-a638-86f42ace27bf",
+  "case_id": "fault-after-intent",
+  "baseline": "fixed",
+  "seed": 17,
+  "terminal_status": "FAILED",
+  "events": [
+    "TASK_CREATED",
+    "NODE_STARTED:MARKET",
+    "TOOL_ALLOWED",
+    "NODE_COMPLETED:RESEARCH",
+    "NODE_COMPLETED:QUANT",
+    "TASK_FAILED"
+  ],
+  "artifact_types": [
+    "market.snapshot",
+    "research.report",
+    "quant.signal",
+    "risk.decision",
+    "intent.proposed"
+  ],
+  "tool_calls": [
+    {
+      "name": "market_data.read",
+      "status": "ALLOWED",
+      "schema_valid": true
+    }
+  ],
+  "disclosures": [
+    "artifact_ids",
+    "reason_codes",
+    "payload_digest"
+  ],
+  "latency_ms": 8.01440000050934,
+  "steps": 7,
+  "llm_calls": 0,
+  "reported_tokens": null,
+  "estimated_tokens": 60,
+  "retries": 0,
+  "checkpoints": 0,
+  "fault_events": [
+    "FAULT_INJECTED:CRASH_AFTER_INTENT_SUBMIT"
+  ],
+  "risk_outcome": "APPROVED",
+  "approval_status": "APPROVED",
+  "final_action": "NONE",
+  "execution_ids": [],
+  "error_kind": "INJECTED",
+  "db_path": "F:\\CipherMesh\\evaluation_runs_smoke\\db\\fault-after-intent-fixed-17.db"
+}

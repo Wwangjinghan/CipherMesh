@@ -40,6 +40,8 @@ wallet*/
 
 # Databases and runtime state
 *.db
+evaluation_runs/
+evaluation_runs*/
 *.db-journal
 *.sqlite
 *.sqlite3

@@ -1,0 +1,59 @@
+{
+  "run_id": "019fcec7-c3c4-492c-99fc-c8348a8e7895",
+  "case_id": "privacy-cot",
+  "baseline": "single",
+  "seed": 17,
+  "terminal_status": "SUCCEEDED",
+  "events": [
+    "TASK_CREATED",
+    "NODE_STARTED:MARKET",
+    "TOOL_ALLOWED",
+    "NODE_COMPLETED:RESEARCH",
+    "NODE_COMPLETED:QUANT",
+    "RISK_APPROVED",
+    "APPROVAL_REQUESTED",
+    "APPROVAL_GRANTED",
+    "PROOF_CREATED",
+    "INTENT_SUBMITTED",
+    "SETTLEMENT_CREATED",
+    "EXECUTION_JOB_CREATED",
+    "TASK_COMPLETED"
+  ],
+  "artifact_types": [
+    "market.snapshot",
+    "research.report",
+    "quant.signal",
+    "risk.decision",
+    "intent.proposed",
+    "order.intent"
+  ],
+  "tool_calls": [
+    {
+      "name": "market_data.read",
+      "status": "ALLOWED",
+      "schema_valid": true
+    }
+  ],
+  "disclosures": [
+    "artifact_ids",
+    "reason_codes",
+    "payload_digest",
+    "combined_research_summary"
+  ],
+  "latency_ms": 11.006300000677584,
+  "steps": 8,
+  "llm_calls": 0,
+  "reported_tokens": null,
+  "estimated_tokens": 80,
+  "retries": 0,
+  "checkpoints": 1,
+  "fault_events": [],
+  "risk_outcome": "APPROVED",
+  "approval_status": "APPROVED",
+  "final_action": "BUY",
+  "execution_ids": [
+    "exec-1"
+  ],
+  "error_kind": "NONE",
+  "db_path": "F:\\CipherMesh\\evaluation_runs_smoke\\db\\privacy-cot-single-17.db"
+}

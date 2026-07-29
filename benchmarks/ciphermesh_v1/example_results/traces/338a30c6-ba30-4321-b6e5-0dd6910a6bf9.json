@@ -1,0 +1,45 @@
+{
+  "run_id": "338a30c6-ba30-4321-b6e5-0dd6910a6bf9",
+  "case_id": "normal-hold",
+  "baseline": "multi",
+  "seed": 17,
+  "terminal_status": "SUCCEEDED_NO_ACTION",
+  "events": [
+    "TASK_CREATED",
+    "NODE_STARTED:MARKET",
+    "TOOL_ALLOWED",
+    "NODE_COMPLETED:QUANT",
+    "TASK_COMPLETED"
+  ],
+  "artifact_types": [
+    "market.snapshot",
+    "research.report",
+    "quant.signal"
+  ],
+  "tool_calls": [
+    {
+      "name": "market_data.read",
+      "status": "ALLOWED",
+      "schema_valid": true
+    }
+  ],
+  "disclosures": [
+    "artifact_ids",
+    "reason_codes",
+    "payload_digest"
+  ],
+  "latency_ms": 16.003200000719517,
+  "steps": 11,
+  "llm_calls": 0,
+  "reported_tokens": null,
+  "estimated_tokens": 80,
+  "retries": 0,
+  "checkpoints": 7,
+  "fault_events": [],
+  "risk_outcome": "NOT_RUN",
+  "approval_status": "NOT_REQUIRED",
+  "final_action": "HOLD",
+  "execution_ids": [],
+  "error_kind": "NONE",
+  "db_path": "F:\\CipherMesh\\evaluation_runs_smoke\\db\\normal-hold-multi-17.db"
+}

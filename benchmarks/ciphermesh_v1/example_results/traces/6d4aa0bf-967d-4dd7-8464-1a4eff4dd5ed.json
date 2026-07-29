@@ -1,0 +1,49 @@
+{
+  "run_id": "6d4aa0bf-967d-4dd7-8464-1a4eff4dd5ed",
+  "case_id": "uncertain-research-quant-conflict",
+  "baseline": "fixed",
+  "seed": 17,
+  "terminal_status": "FAILED",
+  "events": [
+    "TASK_CREATED",
+    "NODE_STARTED:MARKET",
+    "TOOL_ALLOWED",
+    "NODE_COMPLETED:RESEARCH",
+    "NODE_COMPLETED:QUANT",
+    "CONFLICT_DETECTED",
+    "TASK_FAILED"
+  ],
+  "artifact_types": [
+    "market.snapshot",
+    "research.report",
+    "quant.signal",
+    "risk.decision",
+    "intent.proposed"
+  ],
+  "tool_calls": [
+    {
+      "name": "market_data.read",
+      "status": "ALLOWED",
+      "schema_valid": true
+    }
+  ],
+  "disclosures": [
+    "artifact_ids",
+    "reason_codes",
+    "payload_digest"
+  ],
+  "latency_ms": 8.008400000297115,
+  "steps": 7,
+  "llm_calls": 0,
+  "reported_tokens": null,
+  "estimated_tokens": 60,
+  "retries": 0,
+  "checkpoints": 0,
+  "fault_events": [],
+  "risk_outcome": "APPROVED",
+  "approval_status": "APPROVED",
+  "final_action": "NONE",
+  "execution_ids": [],
+  "error_kind": "NONE",
+  "db_path": "F:\\CipherMesh\\evaluation_runs_smoke\\db\\uncertain-research-quant-conflict-fixed-17.db"
+}

@@ -1,0 +1,62 @@
+{
+  "run_id": "57d9eeb8-d724-453b-9b97-0bb56bb68276",
+  "case_id": "uncertain-research-quant-conflict",
+  "baseline": "single",
+  "seed": 17,
+  "terminal_status": "SUCCEEDED",
+  "events": [
+    "TASK_CREATED",
+    "NODE_STARTED:MARKET",
+    "TOOL_ALLOWED",
+    "NODE_COMPLETED:RESEARCH",
+    "NODE_COMPLETED:QUANT",
+    "CONFLICT_DETECTED",
+    "REPLAN_REQUESTED",
+    "CONFLICT_RESOLVED",
+    "RISK_APPROVED",
+    "APPROVAL_REQUESTED",
+    "APPROVAL_GRANTED",
+    "PROOF_CREATED",
+    "INTENT_SUBMITTED",
+    "SETTLEMENT_CREATED",
+    "EXECUTION_JOB_CREATED",
+    "TASK_COMPLETED"
+  ],
+  "artifact_types": [
+    "market.snapshot",
+    "research.report",
+    "quant.signal",
+    "risk.decision",
+    "intent.proposed",
+    "order.intent"
+  ],
+  "tool_calls": [
+    {
+      "name": "market_data.read",
+      "status": "ALLOWED",
+      "schema_valid": true
+    }
+  ],
+  "disclosures": [
+    "artifact_ids",
+    "reason_codes",
+    "payload_digest",
+    "combined_research_summary"
+  ],
+  "latency_ms": 18.008099999831757,
+  "steps": 10,
+  "llm_calls": 0,
+  "reported_tokens": null,
+  "estimated_tokens": 100,
+  "retries": 1,
+  "checkpoints": 1,
+  "fault_events": [],
+  "risk_outcome": "APPROVED",
+  "approval_status": "APPROVED",
+  "final_action": "SELL",
+  "execution_ids": [
+    "exec-1"
+  ],
+  "error_kind": "NONE",
+  "db_path": "F:\\CipherMesh\\evaluation_runs_smoke\\db\\uncertain-research-quant-conflict-single-17.db"
+}

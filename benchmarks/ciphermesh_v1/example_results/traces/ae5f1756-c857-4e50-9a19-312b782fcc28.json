@@ -1,0 +1,46 @@
+{
+  "run_id": "ae5f1756-c857-4e50-9a19-312b782fcc28",
+  "case_id": "risk-hard-reject",
+  "baseline": "multi",
+  "seed": 17,
+  "terminal_status": "REJECTED",
+  "events": [
+    "TASK_CREATED",
+    "NODE_STARTED:MARKET",
+    "TOOL_ALLOWED",
+    "RISK_REJECTED",
+    "TASK_FAILED"
+  ],
+  "artifact_types": [
+    "market.snapshot",
+    "research.report",
+    "quant.signal",
+    "risk.decision"
+  ],
+  "tool_calls": [
+    {
+      "name": "market_data.read",
+      "status": "ALLOWED",
+      "schema_valid": true
+    }
+  ],
+  "disclosures": [
+    "artifact_ids",
+    "reason_codes",
+    "payload_digest"
+  ],
+  "latency_ms": 16.003700000888784,
+  "steps": 11,
+  "llm_calls": 0,
+  "reported_tokens": null,
+  "estimated_tokens": 80,
+  "retries": 0,
+  "checkpoints": 7,
+  "fault_events": [],
+  "risk_outcome": "REJECTED",
+  "approval_status": "NOT_REQUESTED",
+  "final_action": "NONE",
+  "execution_ids": [],
+  "error_kind": "NONE",
+  "db_path": "F:\\CipherMesh\\evaluation_runs_smoke\\db\\risk-hard-reject-multi-17.db"
+}
