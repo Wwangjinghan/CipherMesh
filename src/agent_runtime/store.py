@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy import (
     BigInteger, Integer, LargeBinary, String, Text, UniqueConstraint, select,
@@ -84,6 +84,14 @@ class ApprovalRequestRow(Base):
     constraint_capsule_id: Mapped[str] = mapped_column(String)
     approval_digest: Mapped[str] = mapped_column(String)
     requested_by: Mapped[str] = mapped_column(String)
+    originating_principal_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    required_approver_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    intent_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    symbol: Mapped[str | None] = mapped_column(String, nullable=True)
+    side: Mapped[str | None] = mapped_column(String, nullable=True)
+    quantity: Mapped[str | None] = mapped_column(String, nullable=True)
+    limit_price: Mapped[str | None] = mapped_column(String, nullable=True)
+    binding_schema_version: Mapped[str | None] = mapped_column(String, nullable=True)
     status: Mapped[str] = mapped_column(String)
     version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[int] = mapped_column(BigInteger)
@@ -198,6 +206,42 @@ class LangGraphWriteRow(Base):
 
 
 class RuntimeStore:
+    def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
+        self._clock = clock or utc_now
+
+    def _now(self) -> datetime:
+        value = self._clock()
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("runtime clock must return a timezone-aware datetime")
+        return value
+
+    async def list_tasks(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Return safe task summaries for operator dashboards."""
+        async with get_session() as session:
+            rows = (
+                await session.execute(
+                    select(AgentTaskRow)
+                    .order_by(AgentTaskRow.updated_at.desc())
+                    .limit(max(1, min(limit, 200)))
+                )
+            ).scalars().all()
+        return [
+            {
+                "task_id": row.task_id,
+                "trace_id": row.trace_id,
+                "status": row.status,
+                "used_steps": row.used_steps,
+                "max_steps": row.max_steps,
+                "used_tool_calls": row.used_tool_calls,
+                "max_tool_calls": row.max_tool_calls,
+                "used_replans": row.used_replans,
+                "max_replans": row.max_replans,
+                "created_at": row.created_at,
+                "updated_at": row.updated_at,
+            }
+            for row in rows
+        ]
+
     async def create_task(self, state: CipherMeshState) -> None:
         spec = state.task_spec_snapshot
         async with get_session() as session:
@@ -410,7 +454,106 @@ class RuntimeStore:
         )
         return request
 
+    async def _expire_pending_approval(
+        self,
+        task_id: str,
+        approval_request_id: str | None = None,
+    ) -> None:
+        """Atomically expire one due request and emit its event at most once."""
+        now = self._now()
+        now_ms = _ms(now)
+        async with get_session() as session:
+            async with session.begin():
+                query = select(ApprovalRequestRow).where(
+                    ApprovalRequestRow.task_id == task_id
+                )
+                if approval_request_id is not None:
+                    query = query.where(
+                        ApprovalRequestRow.approval_request_id
+                        == approval_request_id
+                    )
+                row = (
+                    await session.execute(
+                        query.order_by(ApprovalRequestRow.created_at.desc()).limit(1)
+                    )
+                ).scalar_one_or_none()
+                if (
+                    row is None
+                    or row.status != ApprovalStatus.PENDING.value
+                    or row.expires_at > now_ms
+                ):
+                    return
+                result = await session.execute(
+                    update(ApprovalRequestRow).where(
+                        ApprovalRequestRow.approval_request_id
+                        == row.approval_request_id,
+                        ApprovalRequestRow.status == ApprovalStatus.PENDING.value,
+                        ApprovalRequestRow.expires_at <= now_ms,
+                    ).values(
+                        status=ApprovalStatus.EXPIRED.value,
+                        version=ApprovalRequestRow.version + 1,
+                        resolved_at=now_ms,
+                        resolved_by=None,
+                        resolution_reason_code="APPROVAL_EXPIRED",
+                    )
+                )
+                if result.rowcount != 1:
+                    return
+
+                task = await session.get(AgentTaskRow, task_id)
+                if task is None:
+                    raise ProtocolError("TASK_NOT_FOUND", task_id)
+                state = CipherMeshState.model_validate_json(task.state_json)
+                is_current_request = (
+                    state.approval_request_id == row.approval_request_id
+                )
+                if is_current_request:
+                    state.approval_status = ApprovalStatus.EXPIRED.value
+                    if state.current_status == TaskStatus.WAITING_APPROVAL:
+                        state.current_status = TaskStatus.EXPIRED
+                    state.updated_at = now
+
+                dedupe_key = f"APPROVAL_EXPIRED:{row.approval_request_id}"
+                existing = (
+                    await session.execute(
+                        select(AgentEventRow).where(
+                            AgentEventRow.task_id == task_id,
+                            AgentEventRow.dedupe_key == dedupe_key,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing is None:
+                    sequence = (
+                        await session.execute(
+                            select(AgentEventRow.sequence)
+                            .where(AgentEventRow.task_id == task_id)
+                            .order_by(AgentEventRow.sequence.desc())
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    event = AgentEventRow(
+                        event_id=str(uuid.uuid4()),
+                        task_id=task_id,
+                        trace_id=row.trace_id,
+                        sequence=(sequence or 0) + 1,
+                        event_type="APPROVAL_EXPIRED",
+                        reason_code="APPROVAL_EXPIRED",
+                        node_name=None,
+                        artifact_ids_json="[]",
+                        dedupe_key=dedupe_key,
+                        created_at=now_ms,
+                    )
+                    session.add(event)
+                    if is_current_request:
+                        state.event_sequence = event.sequence
+                if is_current_request:
+                    task.state_json = state.model_dump_json()
+                    task.status = state.current_status.value
+                    task.updated_at = now_ms
+                    task.version += 1
+
     async def get_approval(self, task_id: str) -> ApprovalRequest:
+        await self._expire_pending_approval(task_id)
         async with get_session() as session:
             row = (await session.execute(select(ApprovalRequestRow).where(
                 ApprovalRequestRow.task_id == task_id
@@ -426,7 +569,9 @@ class RuntimeStore:
         authorizer.authorize(decision.operator_id)
         if decision.decision not in {ApprovalStatus.APPROVED, ApprovalStatus.REJECTED}:
             raise ProtocolError("APPROVAL_DECISION_INVALID", decision.decision.value)
-        expired_request_id: str | None = None
+        await self._expire_pending_approval(
+            task_id, decision.approval_request_id
+        )
         async with get_session() as session:
             async with session.begin():
                 row = await session.get(
@@ -434,13 +579,19 @@ class RuntimeStore:
                 )
                 if row is None or row.task_id != task_id:
                     raise ProtocolError("APPROVAL_NOT_FOUND", decision.approval_request_id)
-                if row.expires_at <= _ms() and row.status == ApprovalStatus.PENDING.value:
-                    row.status = ApprovalStatus.EXPIRED.value
-                    row.version += 1
-                    row.resolved_at = _ms()
-                    row.resolution_reason_code = "APPROVAL_EXPIRED"
-                    expired_request_id = row.approval_request_id
-                elif row.status != ApprovalStatus.PENDING.value:
+                if (
+                    row.required_approver_id is not None
+                    and row.required_approver_id != decision.operator_id
+                ):
+                    raise ProtocolError(
+                        "APPROVAL_PRINCIPAL_MISMATCH",
+                        "operator is not authorised for this approval request",
+                    )
+                if row.status == ApprovalStatus.EXPIRED.value:
+                    raise ProtocolError(
+                        "APPROVAL_EXPIRED", row.approval_request_id
+                    )
+                if row.status != ApprovalStatus.PENDING.value:
                     if row.status == decision.decision.value and row.resolved_by == decision.operator_id:
                         return self._approval(row), True
                     raise ProtocolError("APPROVAL_CONFLICT", row.status)
@@ -467,8 +618,6 @@ class RuntimeStore:
                         decision=decision.decision.value,
                         reason_code=decision.reason_code, created_at=_ms(),
                     ))
-        if expired_request_id:
-            raise ProtocolError("APPROVAL_EXPIRED", expired_request_id)
         return await self.get_approval(task_id), False
 
     @staticmethod
@@ -481,7 +630,13 @@ class RuntimeStore:
             risk_artifact_id=value.risk_artifact_id,
             constraint_capsule_id=value.constraint_capsule_id,
             approval_digest=value.approval_digest,
-            requested_by=value.requested_by, status=value.status.value,
+            requested_by=value.requested_by,
+            originating_principal_id=value.originating_principal_id,
+            required_approver_id=value.required_approver_id,
+            intent_id=value.intent_id, symbol=value.symbol, side=value.side,
+            quantity=str(value.quantity), limit_price=str(value.limit_price),
+            binding_schema_version=value.binding_schema_version,
+            status=value.status.value,
             version=value.version, created_at=_ms(value.created_at),
             expires_at=_ms(value.expires_at), resolved_at=None,
             resolved_by=None, resolution_reason_code=None,
@@ -497,6 +652,12 @@ class RuntimeStore:
             risk_artifact_id=row.risk_artifact_id,
             constraint_capsule_id=row.constraint_capsule_id,
             approval_digest=row.approval_digest, requested_by=row.requested_by,
+            originating_principal_id=row.originating_principal_id or "legacy-principal",
+            required_approver_id=row.required_approver_id or "test-operator",
+            intent_id=row.intent_id or row.proposed_intent_artifact_id,
+            symbol=row.symbol or "UNKNOWN", side=row.side or "BUY",
+            quantity=row.quantity or "1", limit_price=row.limit_price or "1",
+            binding_schema_version=row.binding_schema_version or "1.0",
             status=ApprovalStatus(row.status), version=row.version,
             created_at=_dt(row.created_at), expires_at=_dt(row.expires_at),
             resolved_at=_dt(row.resolved_at) if row.resolved_at else None,

@@ -37,6 +37,7 @@ class MarketInput(_ToolInput):
     window: int = Field(default=20, ge=2)
     seed_price: float = Field(default=65_000, gt=0)
     scenario: Literal["NATURAL", "BUY", "SELL"] = "NATURAL"
+    random_seed: int = 42
 
 
 class SearchInput(_ToolInput):
@@ -110,7 +111,11 @@ def build_registry(store: ArtifactStore, corpus_path: Path | None = None) -> Too
     ))
     retriever = KeywordRetriever(load_documents(corpus))
     def market_data(args, _):
-        prices = _simulated_prices(args.window + 20, args.seed_price)
+        prices = _simulated_prices(
+            args.window + 20,
+            args.seed_price,
+            seed=args.random_seed,
+        )
         bands = _compute_bands(prices, args.window, 2)
         if args.scenario == "BUY":
             prices[-1] = bands["lower"] * 0.98

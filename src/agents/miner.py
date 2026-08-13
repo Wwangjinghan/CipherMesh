@@ -21,12 +21,17 @@ from .state import PipelineState
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
-def _simulated_prices(n: int, seed_price: float = 65_000.0, vol: float = 0.0015) -> list[float]:
+def _simulated_prices(
+    n: int,
+    seed_price: float = 65_000.0,
+    vol: float = 0.0015,
+    seed: int = 42,
+) -> list[float]:
     """Geometric random walk — realistic enough to stress-test BB logic."""
-    random.seed(42)
+    generator = random.Random(seed)
     prices = [seed_price]
     for _ in range(n - 1):
-        ret = random.gauss(0, vol)
+        ret = generator.gauss(0, vol)
         prices.append(round(prices[-1] * math.exp(ret), 2))
     return prices
 

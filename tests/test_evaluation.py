@@ -121,6 +121,7 @@ def test_runner_single_case_multi_baseline_and_isolated_databases(tmp_path):
     )
     assert len(results) == 3
     assert len({item.trace.db_path for item in results}) == 3
+    assert all(not Path(item.trace.db_path).is_absolute() for item in results)
     assert {item.baseline for item in results} == {"fixed", "single", "multi"}
 
 

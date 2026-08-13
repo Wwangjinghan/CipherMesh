@@ -52,8 +52,8 @@ ALL_ACTIONS = set(SupervisorAction)
 class DynamicAgentRuntime:
     """Bounded dynamic LangGraph runtime with durable approval and recovery."""
 
-    def __init__(self, planner=None, operator_authorizer=None) -> None:
-        self.store = RuntimeStore()
+    def __init__(self, planner=None, operator_authorizer=None, clock=None) -> None:
+        self.store = RuntimeStore(clock=clock)
         self.artifacts = ArtifactStore()
         self.planner = planner or DeterministicSupervisorPlanner()
         self.operator_authorizer = operator_authorizer or OperatorAuthorizer()
@@ -103,9 +103,18 @@ class DynamicAgentRuntime:
         force_low_research: bool = False, force_conflict: bool = False,
         conflict_resolution: str = "QUANT", persistent_conflict: bool = False,
         pause_after: str | None = None,
-        execute: bool = True,
+        execute: bool = True, deterministic_seed: int = 17,
+        random_seed: int | None = None,
+        originating_principal_id: str = "demo-principal",
+        required_approver_id: str = "test-operator",
+        coordination_batch_id: str | None = None,
+        order_limit_price: float | None = None,
     ) -> CipherMeshState:
         await init_db()
+        # ``random_seed`` remains a direct-call compatibility alias. New API
+        # requests and persisted state use the more explicit canonical name.
+        if random_seed is not None:
+            deterministic_seed = random_seed
         agents = manifests()
         task = TaskSpec(
             objective=f"Dynamically evaluate bounded {symbol} trade",
@@ -117,6 +126,10 @@ class DynamicAgentRuntime:
             },
             max_steps=max_steps, tool_budget=tool_budget,
             token_budget=token_budget,
+            deterministic_seed=deterministic_seed,
+            originating_principal_id=originating_principal_id,
+            required_approver_id=required_approver_id,
+            coordination_batch_id=coordination_batch_id,
             required_outputs={"risk.decision", "intent.proposed"},
             success_criteria=["human approval before side effects"],
             deadline=utc_now() + timedelta(minutes=10),
@@ -127,6 +140,7 @@ class DynamicAgentRuntime:
             task_id=task.task_id, trace_id=task.trace_id,
             thread_id=task.task_id, task_spec_snapshot=snapshot,
             deadline=task.deadline,
+            deterministic_seed=task.deterministic_seed,
             runtime_config={
                 "scenario": scenario, "equity": equity, "risk_cap": risk_cap,
                 "requested_quantity": requested_quantity,
@@ -140,6 +154,7 @@ class DynamicAgentRuntime:
                 "persistent_conflict": persistent_conflict,
                 "conflict_injected": False, "execute": execute,
                 "pause_after": pause_after, "pause_consumed": False,
+                "order_limit_price": order_limit_price,
             },
         )
         await self.store.create_task(state)
@@ -150,7 +165,9 @@ class DynamicAgentRuntime:
 
     async def advance(self, state: CipherMeshState) -> CipherMeshState:
         while state.current_status not in TERMINAL_STATUSES:
-            if state.current_status == TaskStatus.WAITING_APPROVAL:
+            if state.current_status in {
+                TaskStatus.WAITING_APPROVAL, TaskStatus.WAITING_BATCH,
+            }:
                 break
             state.assert_resumable()
             config = {"configurable": {
@@ -173,6 +190,21 @@ class DynamicAgentRuntime:
     async def resume(self, task_id: str) -> CipherMeshState:
         await init_db()
         state = await self.store.latest_checkpoint(task_id)
+        if (
+            state.current_status == TaskStatus.WAITING_BATCH
+            and self._task(state).coordination_batch_id
+        ):
+            raise ProtocolError(
+                "COORDINATION_REQUIRED",
+                "coordinated intents must be settled through their shared batch",
+            )
+        approval = None
+        if state.approval_request_id:
+            approval = await self.store.get_approval(task_id)
+            if approval.status == ApprovalStatus.EXPIRED:
+                raise ProtocolError(
+                    "APPROVAL_EXPIRED", approval.approval_request_id
+                )
         try:
             state.assert_resumable()
         except ProtocolError as exc:
@@ -186,8 +218,7 @@ class DynamicAgentRuntime:
             await self.store.save_state(state)
             await self.store.checkpoint(state, "EXPIRED")
             return state
-        if state.approval_request_id:
-            approval = await self.store.get_approval(task_id)
+        if approval is not None:
             state.approval_status = approval.status.value
             if approval.status == ApprovalStatus.APPROVED:
                 if state.current_status == TaskStatus.WAITING_APPROVAL:
@@ -228,13 +259,32 @@ class DynamicAgentRuntime:
         if state.current_status != TaskStatus.WAITING_APPROVAL:
             request = await self.store.get_approval(task_id)
             if (
+                request.binding_schema_version != "1.0"
+                and request.required_approver_id != decision.operator_id
+            ):
+                raise ProtocolError(
+                    "APPROVAL_PRINCIPAL_MISMATCH",
+                    "operator is not authorised for this approval request",
+                )
+            if request.status == ApprovalStatus.EXPIRED:
+                raise ProtocolError(
+                    "APPROVAL_EXPIRED", request.approval_request_id
+                )
+            if (
                 request.status == decision.decision
                 and request.resolved_by == decision.operator_id
             ):
                 return state
             raise ProtocolError("APPROVAL_REQUIRED", state.current_status.value)
+        if decision.decision == ApprovalStatus.APPROVED:
+            pending = await self.store.get_approval(task_id)
+            if pending.approval_request_id != decision.approval_request_id:
+                raise ProtocolError(
+                    "APPROVAL_NOT_FOUND", decision.approval_request_id
+                )
+            await self._verify_approval_digest(state, pending)
         try:
-            request, idempotent = await self.store.resolve_approval(
+            request, _idempotent = await self.store.resolve_approval(
                 task_id, decision, self.operator_authorizer
             )
         except ProtocolError as exc:
@@ -248,7 +298,7 @@ class DynamicAgentRuntime:
                 await self.store.save_state(state)
                 await self.store.checkpoint(state, "APPROVAL_EXPIRED")
             raise
-        if not idempotent:
+        if request.status == ApprovalStatus.APPROVED:
             await self._verify_approval_digest(state, request)
         state.approval_status = request.status.value
         if request.status == ApprovalStatus.APPROVED:
@@ -378,6 +428,7 @@ class DynamicAgentRuntime:
                 arguments={
                     "symbol": task.symbol, "window": 20,
                     "scenario": state.runtime_config["scenario"],
+                    "random_seed": state.deterministic_seed,
                 },
             )
             artifact = envelope(
@@ -502,11 +553,16 @@ class DynamicAgentRuntime:
             capsule = await self.store.load_capsule(state.constraint_capsule_id)
             signal = await self.artifacts.get_artifact(state.signal_artifact_id)
             risk = await self.artifacts.get_artifact(state.risk_artifact_id)
+            market = await self.artifacts.get_artifact(state.market_artifact_id)
             if state.risk_revision_count >= int(state.runtime_config["max_risk_revisions"]):
                 raise ProtocolError("RISK_REVISION_LIMIT_REACHED", state.task_id)
             payload = ProposedIntentPayload(
                 order_id=capsule.order_id, side=capsule.allowed_side,
                 quantity=capsule.approved_quantity, symbol=task.symbol,
+                limit_price=(
+                    state.runtime_config.get("order_limit_price")
+                    or market.payload.price
+                ),
                 max_slippage_bps=capsule.max_slippage_bps,
                 source_signal_artifact=signal.artifact_id,
                 source_risk_artifact=risk.artifact_id,
@@ -530,7 +586,11 @@ class DynamicAgentRuntime:
             risk = await self.artifacts.get_artifact(state.risk_artifact_id)
             capsule = await self.store.load_capsule(state.constraint_capsule_id)
             await self.store.checkpoint(state, "BEFORE_WAITING_APPROVAL")
-            digest = self._approval_digest(proposed, signal, risk, capsule)
+            digest = self._approval_digest(
+                proposed, signal, risk, capsule,
+                originating_principal_id=task.originating_principal_id,
+                required_approver_id=task.required_approver_id,
+            )
             request = ApprovalRequest(
                 task_id=state.task_id, trace_id=state.trace_id,
                 thread_id=state.thread_id,
@@ -539,11 +599,18 @@ class DynamicAgentRuntime:
                 risk_artifact_id=risk.artifact_id,
                 constraint_capsule_id=capsule.capsule_id,
                 approval_digest=digest, requested_by="supervisor-agent",
+                originating_principal_id=task.originating_principal_id,
+                required_approver_id=task.required_approver_id,
+                intent_id=proposed.payload.order_id,
+                symbol=proposed.payload.symbol, side=proposed.payload.side,
+                quantity=str(proposed.payload.quantity),
+                limit_price=str(proposed.payload.limit_price),
                 expires_at=min(state.deadline, capsule.expires_at),
             )
             request = await self.store.create_approval(request, state)
             state.approval_request_id = request.approval_request_id
             state.approval_status = request.status.value
+            state.runtime_config["approval_digest"] = request.approval_digest
             state.transition(TaskStatus.WAITING_APPROVAL)
             return []
         if action == SupervisorAction.WAIT:
@@ -622,6 +689,12 @@ class DynamicAgentRuntime:
                 artifact_ids=[intent_artifact.artifact_id],
                 dedupe_key=f"INTENT_SUBMITTED:{order['order_id']}",
             )
+            if task.coordination_batch_id:
+                state.transition(TaskStatus.WAITING_BATCH)
+                await self.store.append_event(
+                    state, "BATCH_READY", reason_code=task.coordination_batch_id,
+                    dedupe_key=f"BATCH_READY:{task.coordination_batch_id}",
+                )
             return [intent_artifact.artifact_id]
         if action == SupervisorAction.SETTLE_EXECUTION:
             lifecycle = await lifecycle_by_trace(state.trace_id)
@@ -676,7 +749,10 @@ class DynamicAgentRuntime:
             "signal": signal.payload.signal,
             "risk": {
                 "approved": True,
-                "proposed_notional": capsule.approved_quantity * market.payload.price,
+                "proposed_notional": capsule.approved_quantity * (
+                    state.runtime_config.get("order_limit_price")
+                    or market.payload.price
+                ),
                 "max_allowed_notional": (
                     float(state.runtime_config["equity"])
                     * float(state.runtime_config["risk_cap"])
@@ -691,6 +767,7 @@ class DynamicAgentRuntime:
                 "reason": capsule.reason_codes[0],
             },
             "bands": bands, "current_price": market.payload.price,
+            "order_limit_price": state.runtime_config.get("order_limit_price"),
             "prices": market.payload.prices, "bb_window": 20,
             "fetched_at": market.payload.timestamp,
             "symbol": market.payload.symbol, "exchange": "simulation",
@@ -712,6 +789,7 @@ class DynamicAgentRuntime:
 
     @staticmethod
     def _layer2_intent(order, state):
+        task = DynamicAgentRuntime._task(state)
         return Intent(
             agent_id="supervisor-agent", symbol=order["symbol"],
             side=order["action"], amount=order["quantity"],
@@ -723,6 +801,10 @@ class DynamicAgentRuntime:
             proof_expires_at=order["proof_expires_at"],
             public_inputs=order["public_inputs"],
             proof_receipt=order["proof_receipt"],
+            originating_principal_id=task.originating_principal_id,
+            approval_request_id=state.approval_request_id,
+            approval_digest=state.runtime_config.get("approval_digest"),
+            coordination_batch_id=task.coordination_batch_id,
             timestamp=order["timestamp"], schema_version=order["schema_version"],
         )
 
@@ -742,7 +824,11 @@ class DynamicAgentRuntime:
                 raise ProtocolError("CONSTRAINT_EXPIRED", capsule.capsule_id)
 
     @staticmethod
-    def _approval_digest(proposed, signal, risk, capsule):
+    def _approval_digest(
+        proposed, signal, risk, capsule, *,
+        originating_principal_id="demo-principal",
+        required_approver_id="test-operator",
+    ):
         return content_digest({
             "task_id": proposed.task_id,
             "proposed_order": proposed.payload.model_dump(mode="json"),
@@ -753,6 +839,9 @@ class DynamicAgentRuntime:
             "quantity": proposed.payload.quantity,
             "max_slippage_bps": proposed.payload.max_slippage_bps,
             "expiry": proposed.payload.expires_at.isoformat(),
+            "originating_principal_id": originating_principal_id,
+            "required_approver_id": required_approver_id,
+            "approval_version": 1,
             "schema_version": proposed.schema_version,
         })
 
@@ -763,9 +852,49 @@ class DynamicAgentRuntime:
         signal = await self.artifacts.get_artifact(state.signal_artifact_id)
         risk = await self.artifacts.get_artifact(state.risk_artifact_id)
         capsule = await self.store.load_capsule(state.constraint_capsule_id)
-        expected = self._approval_digest(proposed, signal, risk, capsule)
+        task = self._task(state)
+        if request.binding_schema_version == "1.0":
+            expected = content_digest({
+                "task_id": proposed.task_id,
+                "proposed_order": proposed.payload.model_dump(
+                    mode="json", exclude={"limit_price"}
+                ),
+                "signal_digest": signal.payload_digest,
+                "risk_digest": risk.payload_digest,
+                "constraint_digest": capsule.constraint_digest,
+                "side": proposed.payload.side,
+                "quantity": proposed.payload.quantity,
+                "max_slippage_bps": proposed.payload.max_slippage_bps,
+                "expiry": proposed.payload.expires_at.isoformat(),
+                "schema_version": proposed.schema_version,
+            })
+            if request.approval_digest != expected:
+                raise ProtocolError(
+                    "APPROVAL_DIGEST_MISMATCH", request.approval_request_id
+                )
+            return
+        expected = self._approval_digest(
+            proposed, signal, risk, capsule,
+            originating_principal_id=task.originating_principal_id,
+            required_approver_id=task.required_approver_id,
+        )
         if request.approval_digest != expected:
             raise ProtocolError("APPROVAL_DIGEST_MISMATCH", request.approval_request_id)
+        bindings = {
+            "originating_principal_id": task.originating_principal_id,
+            "required_approver_id": task.required_approver_id,
+            "intent_id": proposed.payload.order_id,
+            "symbol": proposed.payload.symbol,
+            "side": proposed.payload.side,
+            "quantity": str(proposed.payload.quantity),
+            "limit_price": str(proposed.payload.limit_price),
+        }
+        for field, expected_value in bindings.items():
+            if str(getattr(request, field)) != expected_value:
+                raise ProtocolError(
+                    "APPROVAL_BINDING_MISMATCH",
+                    f"approval field {field} no longer matches the approved intent",
+                )
 
     async def _verify_current_approval(self, state):
         request = await self.store.get_approval(state.task_id)

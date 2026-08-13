@@ -87,6 +87,9 @@ class ProposedIntentPayload(_Payload):
     side: Literal["BUY", "SELL"]
     quantity: float = Field(gt=0)
     symbol: str
+    # Optional only for reading pre-P0 persisted artifacts. New runtime paths
+    # always populate it and P0 approval validation fails closed without it.
+    limit_price: float | None = Field(default=None, gt=0)
     max_slippage_bps: int = Field(ge=0)
     source_signal_artifact: str
     source_risk_artifact: str

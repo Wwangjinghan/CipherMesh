@@ -1,0 +1,11 @@
+CipherMesh database migrations
+================================
+
+Use a dedicated database URL; do not run destructive migration commands against
+an unbacked-up local database.
+
+    alembic -x database_url=sqlite+aiosqlite:///demo.db upgrade head
+    alembic -x database_url=sqlite+aiosqlite:///demo.db current
+    alembic history
+
+Production application startup never runs ``create_all``.

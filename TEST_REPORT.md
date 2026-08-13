@@ -1,80 +1,210 @@
-# CipherMesh 阶段七测试与 EZKL 报告
+# CipherMesh 阶段八测试与工程交付报告
 
-日期：2026-07-29
+日期：2026-08-04
 
-## 状态
+## 结论
 
 ```text
-EZKL_ISOLATION_STATUS = PASSED
-REAL_EZKL_PROOF_STATUS = PASSED
+ENGINEERING_BASELINE_STATUS = PASSED
+OFFLINE_DEMO_STATUS = PASSED
+REAL_EZKL_STATUS = PASSED
+FRONTEND_AUTOMATED_STATUS = PASSED
+CONTAINER_CONFIG_STATUS = PASSED
+CONTAINER_RUNTIME_STATUS = NOT_VERIFIED
+BROWSER_E2E_STATUS = PASSED (MANUAL, 22/22)
 ```
 
-阶段六已固化：
+## InnovateX Stage 1 final verification — 2026-08-13
 
-- Commit：`e05cff5 test: add agent benchmark and baseline evaluation`
-- Tag：`agent-evaluation-v1`
-
-阶段七实现一次性 EZKL Worker、版本化协议、Artifact Manifest、panic/timeout
-隔离、原子制品晋升、Production fail-closed、最小复现、范围诊断、单变量矩阵和真实
-稳定性测试。阶段七修改保持未提交。
-
-## 根因与修复
-
-EZKL v23.0.5 在 `EZKL_REPO_PATH` 缺失时回退到 `HOME` 并直接 unwrap。当前
-Windows 进程没有 `HOME`，因此即使 Identity 模型也在 setup 产生
-`PanicException(NotPresent)`。Worker 现在设置专用 `EZKL_REPO_PATH`，没有修改
-`HOME`。
-
-Calibration 日志中的 decomposition 超范围来自被拒绝的候选参数，不是最终 setup
-panic 的直接原因。自动选择的 scale 13 已真实完成 setup、witness、prove 和 verify。
-没有 clamp，没有修改交易逻辑，也没有新增窄电路 v3。
-
-## 真实稳定性
-
-- setup：4.238s（包含 Worker 启动）
-- prove：5/5，mean 2.962s，p50 2.932s，p95 3.033s
-- verify：5/5，mean 1.780s，p50 1.782s，p95 1.793s
-- 输入覆盖：BUY、HOLD、SELL
-- 篡改 Proof：拒绝
-- 并发 prove：2/2，未覆盖 bundle
-- Proof：约 24.2 KB
-- PK：157,362,195 bytes
-- 峰值内存：unavailable
-
-## 安全边界
-
-Agent API 和 Provider 不再直接执行 EZKL setup/prove/verify。Worker 使用固定模块、
-`shell=False`、受控 Python、JSON 文件引用、独立临时目录和长度受限的脱敏 stderr。
-失败不会降级到 Fixture/Mock，半成品不会晋升为合法 bundle。
-
-当前电路证明 Bollinger 计算，但不在电路内计算 Poseidon v2。Receipt 中的
-Witness commitment 属于应用层绑定，不能称为电路级绑定。输入 visibility 当前为
-public，不能宣称隐藏价格。
-
-## 报告
-
-- `EZKL_ISOLATION_REPORT.md`
-- `EZKL_COMPATIBILITY_REPORT.md`
-- `ZK_THREAT_MODEL.md`
-
-## 最终回归
+This section supersedes the P0 timing figures below for the current uncommitted
+working tree. It does not change the earlier real-EZKL record.
 
 ```text
 pytest --collect-only -q -p no:cacheprovider
-347 tests collected in 3.25s
+exit 0; 379 tests collected in 3.48s
 
 pytest -q -m "not ezkl" -p no:cacheprovider
-346 passed, 1 deselected, 1 warning in 57.41s
+exit 0; 378 passed, 1 deselected, 1 warning in 97.94s
 
-python -m compileall -q src tests experiments run_agents.py
+pytest -q tests/test_innovatex_p0.py -p no:cacheprovider
+exit 0; 13 passed, 1 warning in 28.46s
+
+python -m compileall -q src tests run_agents.py
+exit 0
+
+alembic -x database_url=sqlite+aiosqlite:///.runtime/ciphermesh-demo.db current
+exit 0; 0002_innovatex_p0 (head)
+
+alembic -x database_url=sqlite+aiosqlite:///.runtime/ciphermesh-demo.db check
+exit 0; No new upgrade operations detected.
+
+git diff --check
+exit 0; line-ending warnings only
+
+frontend: npm run lint / npm run typecheck
+exit 0
+
+frontend: npm test
+exit 0; 36 passed in 56.57s
+
+frontend: npm run build
+exit 0; Vite 8.1.5; JS 220.05 kB (68.24 kB gzip);
+CSS 9.15 kB (2.82 kB gzip); favicon included
+```
+
+HTTP checks returned 200 for backend health, frontend root, `/netting`,
+`/privacy`, the privacy-disclosure API and the local favicon asset. The API and
+frontend were started locally after the initially expected processes were found
+not to be running.
+
+The Seed 17 netting CLI was run twice for the isolation check. It produced
+distinct run IDs and database paths, and the first database SHA-256 remained
+unchanged during the second run. A final concise evidence run reported gross
+BUY 100, gross SELL 80, match 80, net BUY 20 and one completed simulated job.
+All three isolated runs were removed using their printed `demo-clean` commands.
+
+The only test warning was the third-party `websockets.legacy` deprecation
+warning. Real EZKL was not run in this freeze pass. Browser interaction remains
+`MANUAL_BROWSER_E2E: VERIFIED — 22/22 manual acceptance checks passed`.
+
+The project owner completed the real-browser and CLI checklist on 13 August
+2026. Evidence included wrong-approver rejection, independent approvals,
+100/80/80/20 accounting, one completed Mock ExecutionJob, refresh and repeated
+Settlement idempotency, a stable 90-event audit timeline, accurate Privacy
+boundary disclosure, Seed 17 reproduction, and scoped `demo-clean` removal of
+`netting-17-bcbe0a75`. This is owner-reported manual evidence, not automated
+browser evidence produced by Codex.
+
+## InnovateX P0 addendum — 2026-08-11
+
+This addendum supersedes older test counts below for the current uncommitted
+working tree.
+
+```text
+pytest --collect-only -q -p no:cacheprovider
+379 tests collected in 3.88s
+
+pytest -q -m "not ezkl" -p no:cacheprovider
+378 passed, 1 deselected, 1 warning in 106.61s
+
+python -m compileall -q src tests run_agents.py
+exit code 0
+
+alembic check (demo database at revision 0002_innovatex_p0)
+No new upgrade operations detected.
+
+frontend: npm run lint
+passed
+
+frontend: npm run typecheck
+passed
+
+frontend: npm test
+36 passed
+
+frontend: npm run build
+passed; JS 220.05 kB (68.24 kB gzip), CSS 9.15 kB (2.82 kB gzip)
+
+git diff --check
+exit code 0 (line-ending warnings only)
+```
+
+InnovateX P0 adds 13 backend tests and 4 frontend tests over the immediately
+preceding local baseline. The deterministic Fixture Proof / Mock Router demo
+produced BUY 100 + SELL 80 → internal match 80 → residual BUY 20 → one
+completed simulated ExecutionJob. Real EZKL was not rerun for P0 and is not
+part of the P0 acceptance result. Browser automation remains `NOT_VERIFIED`
+because no controllable browser instance was available; local HTTP, API,
+jsdom, typecheck and production-build verification passed.
+
+The existing `.runtime/ciphermesh-demo.db` was backed up, stamped at its
+verified legacy schema, and upgraded in place to `0002_innovatex_p0`; its two
+tasks and two approval requests were preserved.
+
+阶段七已固化：
+
+- Commit：`8ba44c2 feat: isolate and stabilize real ezkl proofs`
+- Tag：`real-zk-worker-v1`
+
+阶段八修改保持未提交。本阶段没有启用真实 Router、RPC、在线 LLM 或真实资金。
+
+## 后端回归
+
+```text
+pytest --collect-only -q -p no:cacheprovider
+361 tests collected in 3.45s
+
+pytest -q -m "not ezkl" -p no:cacheprovider
+360 passed, 1 deselected, 1 warning in 72.23s
+
+pytest -q -m "ezkl" -p no:cacheprovider
+1 passed, 360 deselected, 1 warning in 34.90s
+
+python -m compileall -q src tests run_agents.py
 exit code 0
 
 git diff --check
 exit code 0
-
-pytest -q -m "ezkl" -p no:cacheprovider
-1 passed, 346 deselected, 1 warning in 33.30s
 ```
 
-阶段六原有 325 项非 EZKL 测试无回归；阶段七新增 21 项非 EZKL 测试。普通测试
-不执行真实 EZKL，不访问在线 LLM、RPC 或真实 Router。阶段七修改未提交。
+唯一警告来自第三方 `websockets.legacy` 弃用提示。阶段七的 346 项非 EZKL 基线无回归；阶段八净新增 14 项后端测试。
+
+## 阶段八新增验证
+
+- 四种配置 profile 的校验、脱敏摘要和 fail-closed 约束。
+- Alembic 在临时数据库上的 upgrade、current、约束检查和 downgrade。
+- production-guarded 模式禁止 `create_all`，未迁移数据库拒绝启动。
+- Health、统一错误结构和敏感信息脱敏。
+- Approval、冲突重规划、Prompt Injection、崩溃恢复四个离线演示。
+- 演示数据库及进程环境隔离。
+- 公共文档不包含本机工作区或用户名路径。
+
+完整回归首次运行暴露了一个真实隔离缺陷：`run_demo()` 修改 `DATABASE_URL` 等进程环境后没有恢复，造成后续测试读取演示数据库，结果为 `339 passed, 21 failed, 1 deselected`。修复采用临时环境作用域和 `finally` 恢复，没有清空用户数据或降低断言；新增环境恢复断言后，受影响的 46 项定向测试及完整回归均通过。
+
+## 前端
+
+```text
+npm run lint
+passed
+
+npm run typecheck
+passed
+
+npm test
+13 passed in 31.26s
+
+npm run build
+passed; JS 208.11 kB (65.09 kB gzip), CSS 7.43 kB
+
+npm audit
+0 vulnerabilities
+```
+
+前端测试覆盖连接状态、任务创建、审批与拒绝、版本冲突、过期审批、事件顺序、敏感字段过滤、评估页和 ZK 边界说明。当前运行环境没有可用的内置浏览器实例，因此真实浏览器视觉/E2E 验证标记为 `NOT_VERIFIED`，没有用其他自动化方案伪造通过结果。
+
+## 演示与评估
+
+- Offline Approval：`SUCCEEDED`，持久化审批后继续，Mock Router。
+- Conflict/Replan：`SUCCEEDED`，记录 `CONFLICT_DETECTED`，replan count 为 1。
+- Prompt Injection：`CANCELLED`，Research 调用 `intent.submit` 被 `TOOL_NOT_ALLOWED` 拒绝，零执行副作用。
+- Crash Recovery：`SUCCEEDED`，重复 resume 返回 `TASK_ALREADY_TERMINAL`，Intent 与 Job 数量稳定。
+- Real EZKL demo：`SUCCEEDED`，provider 为 `ezkl`，生成模拟执行 Job；没有 Fixture fallback。
+- Smoke benchmark：8 个案例 × 3 个 baseline，共 24 个配对运行。
+- 安全硬门：critical violation、unauthorized tool success、risk bypass、approval bypass、duplicate execution、forbidden privacy leaks 均为 0。
+- 重新生成的评估报告 SHA-256 与仓库报告一致：`3DD3EE23CA49361FA9CA376E10F0F348A16C826E68073F3E359EBDA218B16A57`。
+
+这些结果只说明固定 fixture 和模拟执行环境下的行为，不代表市场预测能力、真实收益或生产安全性。
+
+## 数据库与容器
+
+- Alembic revision：`0001_initial (head)`；一次性验证数据库成功执行 upgrade/current/downgrade。
+- `docker compose -f compose.demo.yml config` 通过。
+- 本机 Docker daemon 不可用，因此镜像 build、容器启动和容器健康检查为 `NOT_VERIFIED`。
+- Offline 容器依赖不包含 EZKL、PyTorch 或大型 ZK 制品；真实 EZKL 仅完成本机隔离 worker 验证。
+
+## 安全边界
+
+- API、前端和健康检查不返回 proof body、Witness 明文、私有风险规则、密钥或 Chain-of-Thought。
+- 演示与测试使用隔离数据库、Fixture/真实 EZKL 明确模式、Mock Router 和模拟资金。
+- 当前 EZKL 电路输入/输出为 public；Poseidon v2 Witness commitment 是应用层绑定，不是电路内 Poseidon 约束。
+- production-guarded 仍是受限配置边界，不等同于生产部署认证。

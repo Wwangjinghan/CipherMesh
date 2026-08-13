@@ -40,8 +40,12 @@ wallet*/
 
 # Databases and runtime state
 *.db
+.runtime/
+demo_runs/
 evaluation_runs/
 evaluation_runs*/
+# Generated benchmark outputs are intentionally excluded from the public tree.
+/benchmarks/ciphermesh_v1/example_results/
 experiments/ezkl/results/*
 !experiments/ezkl/results/.gitkeep
 !experiments/ezkl/results/summary.jsonl

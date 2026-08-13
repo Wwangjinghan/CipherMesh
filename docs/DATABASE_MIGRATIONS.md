@@ -1,0 +1,29 @@
+# Database migrations
+
+Revision `0001_initial` includes every current ORM table from Layer 2,
+processed intents, settlement/outbox execution, Agent Protocol and Dynamic
+Runtime/HITL/checkpoint storage.
+
+Create a new database:
+
+```powershell
+alembic -x database_url=sqlite+aiosqlite:///./new.db upgrade head
+alembic -x database_url=sqlite+aiosqlite:///./new.db current
+alembic history
+```
+
+Development and tests may use controlled `Base.metadata.create_all`.
+`APP_ENV=production` never does so and fails unless the database contains all
+tables and the Alembic version equals the application head.
+
+## Existing local database
+
+1. Stop all processes and make a recoverable copy.
+2. Inspect tables, indexes, unique constraints and application version.
+3. If the schema exactly equals `0001_initial`, `alembic stamp 0001_initial`
+   may be appropriate.
+4. Otherwise produce and review a forward migration on a copy.
+5. Never stamp an unknown schema merely to silence startup checks.
+
+Downgrade tests are restricted to disposable databases. CipherMesh does not
+modify, replace or delete an existing `ledger.db` during tests or Demo cleanup.

@@ -35,11 +35,18 @@ import asyncio
 import dataclasses
 import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from ..agent_protocol.store import ArtifactStore
+from ..api_surface import router as operator_console_router
+from ..config import load_settings
+from ..health import component_health
 
 from ..privacy.proof_provider import (
     ProofProviderError,
@@ -51,17 +58,20 @@ from .db import close_db, init_db
 from .engine import BatchAuctionEngine, BatchResult, CowEngine
 from .lifecycle import (
     IntentConflictError,
+    IntentApprovalError,
     execution_job_detail,
     inspect_intent_replay,
     lifecycle_by_trace,
     load_unsettled_intents,
     persist_batch_and_execution_jobs,
     register_verified_intent,
+    validate_coordinated_approval,
 )
 from .ledger import LedgerState, persist_settlement, rehydrate_ledger
 from .models import Batch, InboundOrder, Intent, NetExposure, Settlement
 from ..layer3_stealth.worker import ExecutionWorker, validate_execution_environment
 from ..agent_runtime.api import router as agent_runtime_router
+from ..coordination import router as coordination_router
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +226,8 @@ async def execution_worker_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings = load_settings()
+    settings.apply_compatibility_environment()
     # ── startup ───────────────────────────────────────────────────────
     try:
         provider = get_proof_provider()
@@ -233,7 +245,7 @@ async def lifespan(_app: FastAPI):
     validate_execution_environment()
     await init_db()
     await rehydrate_ledger(ledger)
-    for pending_intent in await load_unsettled_intents():
+    for pending_intent in await load_unsettled_intents(include_coordinated=False):
         await intent_queue.put(pending_intent)
     logger.info("Ledger rehydrated from DB")
 
@@ -264,13 +276,112 @@ async def lifespan(_app: FastAPI):
 
 # ── FastAPI app ───────────────────────────────────────────────────────────────
 
+_settings = load_settings()
 app = FastAPI(
-    title="CipherMesh CoW Gateway",
-    description="Coincidence-of-Wants dark-pool execution layer",
+    title="CipherMesh Simulated Execution Gateway",
+    description=(
+        "Operator API for verifiable multi-agent coordination, human approval, "
+        "proof verification, matching, and simulated execution. No real funds."
+    ),
     version="0.2.0",
     lifespan=lifespan,
 )
 app.include_router(agent_runtime_router)
+app.include_router(operator_console_router)
+app.include_router(coordination_router)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_settings.cors_allowed_origins,
+    allow_credentials=_settings.cors_allow_credentials,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Operator-Id"],
+)
+
+
+def _error_payload(
+    request: Request,
+    *,
+    error_code: str,
+    message: str,
+    retryable: bool,
+    details: dict | list | None = None,
+) -> dict:
+    return {
+        "error_code": error_code,
+        "message": message,
+        "trace_id": getattr(request.state, "trace_id", str(uuid.uuid4())),
+        "retryable": retryable,
+        "details": details or {},
+    }
+
+
+@app.middleware("http")
+async def assign_request_trace(request: Request, call_next):
+    request.state.trace_id = request.headers.get("X-Trace-ID") or str(uuid.uuid4())
+    response = await call_next(request)
+    response.headers["X-Trace-ID"] = request.state.trace_id
+    return response
+
+
+@app.exception_handler(HTTPException)
+async def http_error_response(request: Request, exc: HTTPException):
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=_error_payload(
+            request,
+            error_code=str(detail.get("error_code", "HTTP_ERROR")),
+            message=str(detail.get("message", exc.detail)),
+            retryable=exc.status_code >= 500,
+            details={
+                key: value
+                for key, value in detail.items()
+                if key not in {"error_code", "message"}
+            },
+        ),
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_response(request: Request, exc: RequestValidationError):
+    safe_details = [
+        {
+            "location": [str(item) for item in error["loc"]],
+            "type": error["type"],
+        }
+        for error in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=422,
+        content=_error_payload(
+            request,
+            error_code="REQUEST_VALIDATION_FAILED",
+            message="request did not match the API schema",
+            retryable=False,
+            details=safe_details,
+        ),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_response(request: Request, exc: Exception):
+    logger.exception(
+        "unhandled_request_error",
+        extra={
+            "trace_id": request.state.trace_id,
+            "error_type": type(exc).__name__,
+        },
+    )
+    return JSONResponse(
+        status_code=500,
+        content=_error_payload(
+            request,
+            error_code="INTERNAL_ERROR",
+            message="internal request failed",
+            retryable=False,
+        ),
+    )
 
 
 # ── batch-auction endpoints ────────────────────────────────────────────────────
@@ -333,6 +444,13 @@ async def submit_intent(intent: Intent):
     await init_db()
     async with _intent_submission_lock:
         try:
+            await validate_coordinated_approval(intent)
+        except IntentApprovalError as exc:
+            raise HTTPException(
+                status_code=403,
+                detail={"error_code": exc.code, "message": str(exc)},
+            ) from exc
+        try:
             prior = await inspect_intent_replay(intent, receipt)
         except IntentConflictError as exc:
             raise HTTPException(
@@ -385,7 +503,7 @@ async def submit_intent(intent: Intent):
                 status_code=409,
                 detail={"error_code": "INTENT_CONFLICT", "message": str(exc)},
             ) from exc
-        if registration.created:
+        if registration.created and not intent.coordination_batch_id:
             await intent_queue.put(intent)
     return {
         "queued":      registration.status == "VERIFIED",
@@ -480,6 +598,36 @@ async def health():
         "ts":         int(time.time() * 1000),
         "queue_size": intent_queue.qsize(),
     }
+
+
+@app.get("/health/live", tags=["health"])
+async def health_live():
+    return {"status": "PASS", "service": "ciphermesh-api"}
+
+
+@app.get("/health/ready", tags=["health"])
+async def health_ready():
+    settings = load_settings()
+    components = await component_health(settings)
+    required = {
+        "database", "checkpointer", "proof_provider", "artifact_bundle",
+        "execution_worker", "rag_provider",
+    }
+    failures = [
+        name
+        for name in required
+        if components[name]["status"] == "FAIL"
+    ]
+    payload = {
+        "status": "FAIL" if failures else "PASS",
+        "failed_components": failures,
+    }
+    return JSONResponse(status_code=503 if failures else 200, content=payload)
+
+
+@app.get("/health/components", tags=["health"])
+async def health_components():
+    return await component_health(load_settings())
 
 
 @app.post("/orders", status_code=201)

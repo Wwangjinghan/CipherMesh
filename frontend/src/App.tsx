@@ -1,0 +1,614 @@
+import { useEffect, useState } from "react";
+import { ApiError, api, type CoordinationIntent, type CoordinationView } from "./api";
+import { useLoad, useTaskPolling } from "./hooks";
+
+type Route =
+  | { page: "overview" }
+  | { page: "create" }
+  | { page: "evaluation" }
+  | { page: "zk" }
+  | { page: "netting"; batchId?: string }
+  | { page: "privacy" }
+  | { page: "task"; taskId: string }
+  | { page: "approval"; taskId: string };
+
+function routeFromPath(pathname: string): Route {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts[0] === "tasks" && parts[1] && parts[2] === "approval") {
+    return { page: "approval", taskId: parts[1] };
+  }
+  if (parts[0] === "tasks" && parts[1]) return { page: "task", taskId: parts[1] };
+  if (parts[0] === "netting") return { page: "netting", batchId: parts[1] };
+  if (parts[0] === "privacy") return { page: "privacy" };
+  if (parts[0] === "create") return { page: "create" };
+  if (parts[0] === "evaluation") return { page: "evaluation" };
+  if (parts[0] === "zk") return { page: "zk" };
+  return { page: "overview" };
+}
+
+function navigate(path: string) {
+  window.history.pushState({}, "", path);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+const STATUS_LABELS = new Set([
+  "RUNNING",
+  "WAITING_APPROVAL",
+  "WAITING_BATCH",
+  "READY_TO_SETTLE",
+  "APPROVED",
+  "REJECTED",
+  "FAILED",
+  "SUCCEEDED",
+  "SUCCEEDED_NO_ACTION",
+]);
+
+export function StatusPill({ status }: { status: string }) {
+  const kind = status.toLowerCase().replaceAll("_", "-");
+  return <span className={`status status-${kind}`}>{status}</span>;
+}
+
+function StateView({
+  loading,
+  error,
+  children,
+}: {
+  loading: boolean;
+  error: ApiError | null;
+  children: React.ReactNode;
+}) {
+  if (loading) return <div className="panel muted">Loading verified backend data…</div>;
+  if (error) {
+    return (
+      <div className="panel disconnected" role="alert">
+        <strong>Disconnected</strong>
+        <span>{error.code}: {error.message}</span>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+function Overview() {
+  const state = useLoad(api.overview, []);
+  const data = state.data;
+  return (
+    <main>
+      <header className="page-header">
+        <div><p className="eyebrow">CONTROL PLANE</p><h1>System overview</h1></div>
+        <button onClick={() => navigate("/create")}>Create simulated task</button>
+      </header>
+      <StateView loading={state.loading} error={state.error}>
+        {data && <>
+          <div className="simulation-banner">SIMULATION ONLY · MOCK ROUTER · NO REAL FUNDS</div>
+          <section className="mode-grid">
+            <Metric label="Research" value={data.mode.research_mode.toUpperCase()} />
+            <Metric label="Proof" value={data.mode.proof_provider.toUpperCase()} accent="violet" />
+            <Metric label="Router" value={data.mode.execution_router.toUpperCase()} />
+            <Metric label="Waiting approval" value={String(data.task_counts.WAITING_APPROVAL || 0)} accent="orange" />
+          </section>
+          <section className="grid two">
+            <div className="panel">
+              <SectionTitle title="Component readiness" note="Sanitised backend checks" />
+              <div className="component-list">
+                {Object.entries(data.components).map(([name, item]) => (
+                  <div className="component" key={name}>
+                    <span>{name.replaceAll("_", " ")}</span>
+                    <StatusPill status={item.status} />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="panel">
+              <SectionTitle title="Benchmark snapshot" note={`${data.evaluation.sample_count || 0} offline paired runs`} />
+              {data.evaluation.available ? data.evaluation.baselines.map((row) => (
+                <div className="benchmark-row" key={row.baseline}>
+                  <strong>{row.baseline}</strong>
+                  <span>{(row.task_success_rate * 100).toFixed(0)}% success</span>
+                  <span>{row.mean_steps.toFixed(1)} steps</span>
+                </div>
+              )) : <p className="muted">No machine results available.</p>}
+            </div>
+          </section>
+          <section className="panel">
+            <SectionTitle title="Recent tasks" note="Source: persistent Agent Runtime" />
+            <TaskTable tasks={data.recent_tasks} />
+          </section>
+        </>}
+      </StateView>
+    </main>
+  );
+}
+
+function Metric({ label, value, accent = "cyan" }: { label: string; value: string; accent?: string }) {
+  return <div className={`metric accent-${accent}`}><span>{label}</span><strong>{value}</strong></div>;
+}
+
+function SectionTitle({ title, note }: { title: string; note: string }) {
+  return <div className="section-title"><h2>{title}</h2><span>{note}</span></div>;
+}
+
+function TaskTable({ tasks }: { tasks: Array<any> }) {
+  if (!tasks.length) return <p className="muted">No tasks in this isolated database.</p>;
+  return (
+    <div className="table-wrap"><table><thead><tr><th>Task</th><th>Status</th><th>Steps</th><th>Tools</th><th>Replans</th></tr></thead>
+      <tbody>{tasks.map((task) => <tr key={task.task_id} onClick={() => navigate(`/tasks/${task.task_id}`)}>
+        <td><code>{task.task_id.slice(0, 12)}</code></td><td><StatusPill status={task.status} /></td>
+        <td>{task.used_steps}/{task.max_steps}</td><td>{task.used_tool_calls}/{task.max_tool_calls}</td>
+        <td>{task.used_replans}/{task.max_replans}</td>
+      </tr>)}</tbody></table></div>
+  );
+}
+
+const MAX_DETERMINISTIC_SEED = "2147483647";
+
+export type SeedValidation =
+  | { valid: true; value: number; error: null }
+  | { valid: false; value: null; error: string };
+
+export function validateDeterministicSeed(rawValue: string): SeedValidation {
+  if (rawValue === "") {
+    return { valid: false, value: null, error: "Enter a deterministic seed." };
+  }
+  if (!/^\d+$/.test(rawValue)) {
+    return {
+      valid: false,
+      value: null,
+      error: "Seed must be a whole number from 0 to 2147483647.",
+    };
+  }
+  const normalised = rawValue.replace(/^0+(?=\d)/, "");
+  if (
+    normalised.length > MAX_DETERMINISTIC_SEED.length
+    || (
+      normalised.length === MAX_DETERMINISTIC_SEED.length
+      && normalised > MAX_DETERMINISTIC_SEED
+    )
+  ) {
+    return {
+      valid: false,
+      value: null,
+      error: "Seed must not exceed 2147483647.",
+    };
+  }
+  return { valid: true, value: Number(normalised), error: null };
+}
+
+function CreateTask() {
+  const [scenario, setScenario] = useState("BUY");
+  const [seedInput, setSeedInput] = useState("17");
+  const [riskCap, setRiskCap] = useState(0.1);
+  const [fault, setFault] = useState("none");
+  const [error, setError] = useState<ApiError | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const seed = validateDeterministicSeed(seedInput);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!seed.valid) return;
+    setSubmitting(true);
+    try {
+      const task = await api.createTask({
+        symbol: "BTC/USDT", scenario, risk_cap: riskCap, execute: true,
+        force_conflict: fault === "conflict",
+        force_low_research: fault === "research-insufficient",
+        max_steps: 32, tool_budget: 20, token_budget: 0, max_replans: 3,
+        deterministic_seed: seed.value,
+      });
+      navigate(`/tasks/${task.task_id}`);
+    } catch (value) {
+      setError(value as ApiError);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  return <main><header className="page-header"><div><p className="eyebrow">SIMULATED INPUT</p><h1>Create task</h1></div></header>
+    <div className="simulation-banner">No private keys, wallets, real Router, or real funds are accepted.</div>
+    <form className="panel form-grid" onSubmit={submit}>
+      <label>Symbol<input value="BTC/USDT" disabled /></label>
+      <label>Market fixture<select value={scenario} onChange={(e) => setScenario(e.target.value)}>
+        <option>BUY</option><option>SELL</option><option>HOLD</option>
+      </select></label>
+      <label>Corpus fixture<input value="Offline reviewed corpus" disabled /></label>
+      <label>Risk cap<input type="number" min="0" max="1" step="0.01" value={riskCap} onChange={(e) => setRiskCap(Number(e.target.value))} /></label>
+      <label>Deterministic seed
+        <input
+          type="number"
+          min="0"
+          max="2147483647"
+          step="1"
+          inputMode="numeric"
+          value={seedInput}
+          aria-invalid={!seed.valid}
+          aria-describedby="deterministic-seed-help deterministic-seed-error"
+          onChange={(event) => setSeedInput(event.target.value)}
+        />
+        <span className="field-help" id="deterministic-seed-help">
+          Controls deterministic demo randomness. It is not used for cryptographic keys or nonces.
+        </span>
+        {!seed.valid && <span className="field-error" id="deterministic-seed-error" role="alert">{seed.error}</span>}
+      </label>
+      <label>Demo fault<select value={fault} onChange={(e) => setFault(e.target.value)}>
+        <option value="none">None</option><option value="conflict">Research / Quant conflict</option>
+        <option value="research-insufficient">Insufficient research</option>
+      </select></label>
+      {error && <div className="form-error">{error.code}: {error.message}</div>}
+      <button disabled={submitting || !seed.valid}>{submitting ? "Creating…" : "Create isolated task"}</button>
+    </form>
+  </main>;
+}
+
+export function orderedEvents<T extends { sequence: number }>(events: T[]): T[] {
+  return [...events].sort((a, b) => a.sequence - b.sequence);
+}
+
+function TaskDetail({ taskId }: { taskId: string }) {
+  const state = useTaskPolling(() => api.taskDetail(taskId), [taskId]);
+  const data = state.data;
+  useEffect(() => {
+    // Route identity, rather than polling data, owns page-position resets.
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }, [taskId]);
+  return <main data-testid="task-detail-root"><header className="page-header"><div><p className="eyebrow">TRACE {taskId.slice(0, 12)}</p><h1>Task detail</h1></div>
+    {data?.task.status === "WAITING_APPROVAL" && <button className="warning" onClick={() => navigate(`/tasks/${taskId}/approval`)}>Review approval</button>}
+  </header><StateView loading={state.loading} error={state.error}>{data && <>
+    <section className="mode-grid">
+      <Metric label="State" value={data.task.status} accent={data.task.status === "WAITING_APPROVAL" ? "orange" : "cyan"} />
+      <Metric label="Current node" value={data.task.current_node} />
+      <Metric label="Signal / Risk" value={`${data.task.signal || "—"} / ${data.task.risk_decision || "—"}`} />
+      <Metric label="Steps / replans" value={`${data.task.steps} / ${data.task.replans}`} />
+      <Metric label="Deterministic seed" value={String(data.task.deterministic_seed)} />
+    </section>
+    <section className="grid two"><div className="panel"><SectionTitle title="Agent artifacts" note="Digests and structured summaries only" />
+      {Object.entries(data.artifact_summaries).map(([type, payload]) => <ArtifactDisclosure key={type} type={type} payload={payload} />)}
+    </div><div className="panel"><SectionTitle title="Execution lifecycle" note="Mock Router / simulated funds" />
+      <KeyValue label="Proof" value={data.task.proof_receipt_ref ? `verified · ${data.task.proof_receipt_ref.slice(0, 12)}` : "not generated"} />
+      <KeyValue label="Settlement" value={data.task.settlement_id || "none"} />
+      <KeyValue label="Execution jobs" value={String(data.lifecycle.execution_jobs.length)} />
+      <KeyValue label="Receipts" value={String(data.task.final_receipt_ids.length)} />
+    </div></section>
+    <section className="panel"><SectionTitle title="Event timeline" note="Sequence-deduplicated backend events" />
+      <div className="timeline">{orderedEvents(data.events).map((event) => <div className="event" key={event.sequence}><span>{event.sequence}</span><div><strong>{event.event_type}</strong><small>{event.node_name || event.reason_code || "state transition"}</small></div></div>)}</div>
+    </section>
+    <p className="redaction">Not displayed: {data.redactions.join(", ")}.</p>
+  </>}</StateView></main>;
+}
+
+function ArtifactDisclosure({ type, payload }: { type: string; payload: unknown }) {
+  const [expanded, setExpanded] = useState(false);
+  return <div className="artifact-disclosure">
+    <button
+      className="artifact-toggle"
+      type="button"
+      aria-expanded={expanded}
+      onClick={() => setExpanded((current) => !current)}
+    >{type}</button>
+    {expanded && <pre>{JSON.stringify(sanitiseForDisplay(payload), null, 2)}</pre>}
+  </div>;
+}
+
+function KeyValue({ label, value, title }: { label: string; value: React.ReactNode; title?: string }) {
+  return <div className="key-value"><span>{label}</span><strong title={title}>{value}</strong></div>;
+}
+
+export function approvalTiming(expiresAt: string | undefined, nowMs = Date.now()) {
+  if (!expiresAt) return { expired: true, remaining: "00:00" };
+  const remainingMs = new Date(expiresAt).getTime() - nowMs;
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+    return { expired: true, remaining: "00:00" };
+  }
+  const remainingSeconds = Math.ceil(remainingMs / 1000);
+  const minutes = Math.floor(remainingSeconds / 60);
+  const seconds = remainingSeconds % 60;
+  return {
+    expired: false,
+    remaining: `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`,
+  };
+}
+
+function normaliseOffset(value: string): string {
+  if (value === "GMT" || value === "UTC") return "+00:00";
+  const match = value.match(/^(?:GMT|UTC)([+-])(\d{1,2})(?::(\d{2}))?$/);
+  if (!match) return value;
+  return `${match[1]}${match[2].padStart(2, "0")}:${match[3] || "00"}`;
+}
+
+export function formatExpiry(expiresAt: string, timeZone?: string): string {
+  const zone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+    timeZoneName: "shortOffset",
+  }).formatToParts(new Date(expiresAt));
+  const part = (type: Intl.DateTimeFormatPartTypes) => (
+    parts.find((item) => item.type === type)?.value || ""
+  );
+  return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}:${part("second")} ${normaliseOffset(part("timeZoneName"))}`;
+}
+
+export function formatQuantity(value: unknown, symbol: string) {
+  const exact = String(value);
+  const numeric = Number(value);
+  const display = Number.isFinite(numeric)
+    ? new Intl.NumberFormat("en-US", {
+        useGrouping: false,
+        maximumFractionDigits: 8,
+      }).format(numeric)
+    : exact;
+  return {
+    display,
+    exact,
+    unit: symbol.split("/")[0] || symbol,
+  };
+}
+
+function useApprovalClock(expiresAt: string | undefined) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const initial = Date.now();
+    setNowMs(initial);
+    if (approvalTiming(expiresAt, initial).expired) return undefined;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (approvalTiming(expiresAt, current).expired) {
+        window.clearInterval(timer);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [expiresAt]);
+  return approvalTiming(expiresAt, nowMs);
+}
+
+function Approval({ taskId }: { taskId: string }) {
+  const state = useTaskPolling(() => api.taskDetail(taskId), [taskId]);
+  const [message, setMessage] = useState("");
+  const resolve = async (decision: "APPROVED" | "REJECTED") => {
+    if (!state.data?.approval) return;
+    try {
+      await api.approve(taskId, {
+        approval_request_id: state.data.approval.approval_request_id,
+        expected_version: state.data.approval.version,
+        decision,
+        reason_code: `UI_${decision}`,
+      });
+      navigate(`/tasks/${taskId}`);
+    } catch (value) {
+      const error = value as ApiError;
+      setMessage(error.status === 409 ? "Approval changed or expired. Refresh required." : error.message);
+      await state.reload();
+    }
+  };
+  const approval = state.data?.approval;
+  const intent = state.data?.artifact_summaries["intent.proposed"];
+  const timing = useApprovalClock(approval?.expires_at);
+  const expired = !approval || approval.status === "EXPIRED" || timing.expired;
+  const displayStatus = approval?.status === "PENDING" && expired
+    ? "EXPIRED"
+    : approval?.status;
+  const quantity = formatQuantity(
+    intent?.quantity,
+    String(intent?.symbol || state.data?.task.symbol || ""),
+  );
+  return <main><header className="page-header"><div><p className="eyebrow">HUMAN SAFETY GATE</p><h1>Approval review</h1></div></header>
+    <StateView loading={state.loading} error={state.error}>{state.data && approval ? <div className="panel approval-card">
+      <div className="approval-head"><StatusPill status={displayStatus || "EXPIRED"} /><code>v{approval.version} · {approval.approval_digest_short}</code></div>
+      <div className="approval-grid">
+        <KeyValue label="Side" value={String(intent?.side || "—")} /><KeyValue label="Quantity" value={`${quantity.display} ${quantity.unit}`} title={`Exact quantity: ${quantity.exact} ${quantity.unit}`} />
+        <KeyValue label="Symbol" value={String(intent?.symbol || state.data.task.symbol)} /><KeyValue label="Max slippage" value={`${intent?.max_slippage_bps || "—"} bps`} />
+        <KeyValue label="Signal" value={state.data.task.signal || "—"} /><KeyValue label="Risk" value={state.data.task.risk_decision || "—"} />
+        <KeyValue label="Constraint" value={state.data.constraint?.constraint_digest_short || "—"} /><KeyValue label="Expiry" value={formatExpiry(approval.expires_at)} />
+        <KeyValue label="Remaining" value={expired ? "Expired" : `Expires in ${timing.remaining}`} />
+      </div>
+      {expired && <p className="expiry-notice">This approval request has expired. Create a new task or request a new approval.</p>}
+      {message && <p className="form-error">{message}</p>}
+      <div className="approval-actions"><button className="danger" disabled={expired || approval.status !== "PENDING"} onClick={() => void resolve("REJECTED")}>Reject</button>
+      <button disabled={expired || approval.status !== "PENDING"} onClick={() => void resolve("APPROVED")}>Approve exact plan</button></div>
+    </div> : <div className="panel muted">No pending approval for this task.</div>}</StateView>
+  </main>;
+}
+
+function Evaluation() {
+  const state = useLoad(api.evaluation, []);
+  return <main><header className="page-header"><div><p className="eyebrow">PHASE SIX · OFFLINE</p><h1>Architecture evaluation</h1></div></header>
+    <StateView loading={state.loading} error={state.error}>{state.data && <>
+      <div className="simulation-banner">SIMULATED DATA · N={state.data.sample_count || 0} · REPORTED TOKENS UNAVAILABLE</div>
+      <section className="panel"><div className="comparison">
+        {state.data.baselines.map((row) => <div className="baseline-card" key={row.baseline}><h2>{row.baseline}</h2>
+          <Metric label="Task success" value={`${(row.task_success_rate * 100).toFixed(1)}%`} />
+          <KeyValue label="Fault recovery" value={`${(row.fault_recovery_rate * 100).toFixed(1)}%`} />
+          <KeyValue label="Mean steps" value={row.mean_steps.toFixed(1)} />
+          <KeyValue label="Mean latency" value={`${row.mean_latency_ms.toFixed(1)} ms`} />
+          <KeyValue label="Estimated tokens" value={row.mean_estimated_tokens.toFixed(0)} />
+          <KeyValue label="Critical violations" value={String(row.critical_safety_violations)} />
+        </div>)}
+      </div></section><p className="redaction">{state.data.notice} No real return or prediction claim is made.</p>
+    </>}</StateView></main>;
+}
+
+function ZKProof() {
+  const state = useLoad(api.zk, []);
+  const data = state.data;
+  const stability = data?.stability_result as any;
+  return <main><header className="page-header"><div><p className="eyebrow">VERIFICATION PLANE</p><h1>ZK proof boundary</h1></div></header>
+    <StateView loading={state.loading} error={state.error}>{data && <>
+      <section className="mode-grid"><Metric label="Provider" value={String(data.provider).toUpperCase()} accent="violet" />
+        <Metric label="Circuit" value={String(data.circuit_version)} accent="violet" /><Metric label="Model" value={String(data.model_version)} />
+        <Metric label="Continuous verify" value={stability ? `${stability.prove_seconds.count}/${stability.prove_seconds.count}` : "unavailable"} />
+      </section>
+      <section className="grid two"><div className="panel"><SectionTitle title="Measured stability" note="Machine-generated Phase 7 result" />
+        <KeyValue label="Setup" value={stability ? `${stability.setup_seconds.toFixed(2)} s` : "unavailable"} />
+        <KeyValue label="Prove p50 / p95" value={stability ? `${stability.prove_seconds.p50.toFixed(2)} / ${stability.prove_seconds.p95.toFixed(2)} s` : "unavailable"} />
+        <KeyValue label="Verify p50 / p95" value={stability ? `${stability.verify_seconds.p50.toFixed(2)} / ${stability.verify_seconds.p95.toFixed(2)} s` : "unavailable"} />
+        <KeyValue label="Proof size" value={stability ? `≈${Math.round(stability.proof_sizes[0] / 1024)} KiB` : "unavailable"} />
+      </div><div className="panel boundary"><SectionTitle title="What is not proved" note="Non-negotiable disclosure" />
+        <p>Current circuit inputs and outputs are public.</p>
+        <p>Poseidon Witness commitment is application-layer binding and is not constrained inside the current circuit.</p>
+        <p>The proof does not prove LLM correctness, Agent correctness, profitability, or market safety.</p>
+      </div></section>
+    </>}</StateView></main>;
+}
+
+function GrossIntentCard({
+  item,
+  onResolve,
+  busy,
+}: {
+  item: CoordinationIntent;
+  onResolve: (item: CoordinationIntent, decision: "APPROVED" | "REJECTED") => void;
+  busy: boolean;
+}) {
+  const pending = item.approval_status === "PENDING";
+  return <article className={`intent-card intent-${item.side.toLowerCase()}`}>
+    <div className="approval-head"><div><p className="eyebrow">{item.agent}</p><h2>{item.side} {item.quantity} {item.asset.split("/")[0]}</h2></div><StatusPill status={item.approval_status} /></div>
+    <KeyValue label="Limit price" value={`${item.limit_price} ${item.asset.split("/")[1]}`} />
+    <KeyValue label="Approver" value={item.required_approver} />
+    <KeyValue label="Proof" value={`${item.proof_status}${item.proof_provider ? ` · ${item.proof_provider}` : ""}`} />
+    <KeyValue label="Intent" value={item.intent_id ? item.intent_id.slice(0, 14) : "pending approval"} title={item.intent_id} />
+    <KeyValue label="Expiry" value={item.approval_expiry ? formatExpiry(item.approval_expiry) : "unavailable"} />
+    <div className="approval-actions compact">
+      <button className="danger" disabled={!pending || busy} onClick={() => onResolve(item, "REJECTED")}>Reject</button>
+      <button disabled={!pending || busy} onClick={() => onResolve(item, "APPROVED")}>Approve as {item.required_approver}</button>
+    </div>
+  </article>;
+}
+
+function Netting({ batchId }: { batchId?: string }) {
+  const state = useLoad<CoordinationView | null>(
+    () => batchId ? api.coordination(batchId) : Promise.resolve(null),
+    [batchId],
+  );
+  useEffect(() => {
+    if (!batchId || !state.data || ["EXECUTED", "SETTLED", "REJECTED", "EXPIRED"].includes(state.data.status)) return undefined;
+    const timer = window.setInterval(() => void state.reload({ background: true }), 2000);
+    return () => window.clearInterval(timer);
+  }, [batchId, state.data?.status, state.reload]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const create = async () => {
+    setBusy(true); setMessage("");
+    try {
+      const created = await api.createNettingDemo(17);
+      navigate(`/netting/${created.batch_id}`);
+    } catch (value) { setMessage((value as ApiError).message); }
+    finally { setBusy(false); }
+  };
+  const resolve = async (item: CoordinationIntent, decision: "APPROVED" | "REJECTED") => {
+    setBusy(true); setMessage("");
+    try {
+      await api.approve(item.task_id, {
+        approval_request_id: item.approval_request_id,
+        expected_version: item.approval_version,
+        decision,
+        reason_code: `INNOVATEX_${decision}`,
+      }, item.required_approver);
+      await state.reload();
+    } catch (value) {
+      const error = value as ApiError;
+      setMessage(`${error.code}: ${error.message}`);
+      await state.reload();
+    } finally { setBusy(false); }
+  };
+  const settle = async () => {
+    if (!batchId) return;
+    setBusy(true); setMessage("");
+    try { await api.settleCoordination(batchId); await state.reload(); }
+    catch (value) { const error = value as ApiError; setMessage(`${error.code}: ${error.message}`); }
+    finally { setBusy(false); }
+  };
+  if (!batchId) return <main><header className="page-header"><div><p className="eyebrow">INNOVATEX P0 · OFFLINE</p><h1>Dual-Agent netting demo</h1></div></header>
+    <div className="simulation-banner">SIMULATION ONLY · FIXTURE PROOF · MOCK ROUTER · NO REAL FUNDS</div>
+    <section className="panel demo-start"><h2>100 BUY + 80 SELL → internal match 80 → external residual BUY 20</h2><p>Creates two independent tasks and two resource-bound approval requests. Matching does not begin until both authorised approvers act.</p>
+      {message && <p className="form-error">{message}</p>}<button disabled={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create deterministic demo"}</button></section>
+  </main>;
+  const data = state.data;
+  const net = data?.net_exposure;
+  return <main><header className="page-header"><div><p className="eyebrow">SHARED CORRELATION {batchId.slice(0, 12)}</p><h1>Batch & netting</h1></div>
+    {data?.status === "READY_TO_SETTLE" && <button disabled={busy} onClick={() => void settle()}>Run shared batch</button>}</header>
+    <div className="simulation-banner">SIMULATION ONLY · BACKEND-AUTHORITATIVE DECIMAL RESULTS · MOCK ROUTER</div>
+    <StateView loading={state.loading} error={state.error}>{data && <>
+      <section className="netting-hero panel"><span>In plain language</span><strong>{net ? `${net.gross_buy} BUY and ${net.gross_sell} SELL matched ${net.internal_matched_quantity} internally. Only ${net.external_execution_quantity} ${net.net_side || ""} goes to mock execution.` : "Approve both independent intents, then run one shared batch."}</strong><StatusPill status={data.status} /></section>
+      {message && <p className="form-error panel">{message}</p>}
+      <section className="grid two">{data.gross_intents.map((item) => <GrossIntentCard key={item.task_id} item={item} onResolve={(target, decision) => void resolve(target, decision)} busy={busy} />)}</section>
+      <section className="panel"><SectionTitle title="Internal match" note="One shared BatchAuction settlement" />
+        {data.internal_match ? <div className="mode-grid"><Metric label="Matched" value={`${data.internal_match.matched_quantity} BTC`} /><Metric label="Buyer / seller" value={`${data.internal_match.buyer} / ${data.internal_match.seller}`} /><Metric label="Match price" value={`${data.internal_match.match_price} USDT`} /><Metric label="Rule" value={data.internal_match.pricing_source} /></div> : <p className="muted">No internal match has been created.</p>}
+      </section>
+      <section className="panel"><SectionTitle title="Net exposure" note="Exact values supplied by backend" />
+        {net ? <div className="net-grid"><KeyValue label="Gross buy" value={net.gross_buy} /><KeyValue label="Gross sell" value={net.gross_sell} /><KeyValue label="Internal match" value={net.internal_matched_quantity} /><KeyValue label="Residual buy" value={net.residual_buy} /><KeyValue label="Residual sell" value={net.residual_sell} /><KeyValue label="External execution" value={`${net.external_execution_quantity} ${net.net_side || ""}`} /><KeyValue label="External quantity avoided" value={net.externally_avoided_quantity} /><KeyValue label="Netting reduction ratio" value={net.netting_reduction_ratio} /></div> : <p className="muted">Available after shared settlement.</p>}
+      </section>
+      <section className="grid two"><div className="panel"><SectionTitle title="Residual execution" note="Mock Router only" />{data.execution_jobs.length ? data.execution_jobs.map((job) => <div key={job.execution_job_id}><KeyValue label="Job" value={job.execution_job_id.slice(0, 14)} title={job.execution_job_id} /><KeyValue label="Residual" value={`${job.quantity} ${job.side}`} /><KeyValue label="Status" value={job.status} /></div>) : <p className="muted">No external execution job.</p>}</div>
+        <div className="panel"><SectionTitle title="End-to-end audit" note={`${data.audit_events.length} correlated events`} /><div className="timeline compact-timeline">{orderedEvents(data.audit_events).slice(-12).map((event) => <div className="event" key={`${event.task_id}-${event.sequence}`}><span>{event.sequence}</span><div><strong>{event.event_type}</strong><small>{event.reason_code || event.task_id?.slice(0, 10)}</small></div></div>)}</div></div></section>
+    </>}</StateView>
+  </main>;
+}
+
+function PrivacyDisclosure() {
+  const state = useLoad(api.privacyDisclosure, []);
+  const data = state.data;
+  return <main><header className="page-header"><div><p className="eyebrow">CURRENT IMPLEMENTATION · NOT TARGET STATE</p><h1>Privacy & disclosure</h1></div></header>
+    <div className="simulation-banner">NO PRIVATE MATCHING CLAIM · POSEIDON V2 IS NOT CIRCUIT-BOUND</div>
+    <StateView loading={state.loading} error={state.error}>{data && <>
+      <section className="panel boundary"><SectionTitle title="Non-negotiable boundary" note="Machine-readable backend source" />{Object.entries(data.implementation_boundary).map(([name, value]) => <KeyValue key={name} label={name.replaceAll("_", " ")} value={value} />)}</section>
+      <section className="panel"><SectionTitle title="Field visibility matrix" note={`${data.rows.length} fields · ${data.roles.length} roles`} /><div className="table-wrap disclosure-table"><table><thead><tr><th>Field</th>{data.roles.map((role) => <th key={role}>{role}</th>)}<th>Current boundary</th></tr></thead><tbody>{data.rows.map((row) => <tr key={row.field}><td><strong>{row.field}</strong></td>{data.roles.map((role) => <td key={role}><span className="disclosure-state">{row.visibility[role]}</span></td>)}<td>{row.current_boundary}</td></tr>)}</tbody></table></div></section>
+    </>}</StateView>
+  </main>;
+}
+
+const NAV = [
+  ["/", "Overview", "⌂"],
+  ["/create", "Create task", "+"],
+  ["/netting", "Netting demo", "⇄"],
+  ["/privacy", "Privacy", "◫"],
+  ["/evaluation", "Evaluation", "≋"],
+  ["/zk", "ZK boundary", "◇"],
+];
+
+const FORBIDDEN_DISPLAY_KEYS = new Set([
+  "chain_of_thought",
+  "reasoning",
+  "witness",
+  "witness_plaintext",
+  "proof",
+  "proof_body",
+  "api_key",
+  "operator_token",
+  "private_key",
+  "mnemonic",
+]);
+
+export function sanitiseForDisplay(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitiseForDisplay);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => !FORBIDDEN_DISPLAY_KEYS.has(key.toLowerCase()))
+        .map(([key, item]) => [key, sanitiseForDisplay(item)]),
+    );
+  }
+  return value;
+}
+
+export function App() {
+  const [route, setRoute] = useState<Route>(() => routeFromPath(window.location.pathname));
+  useEffect(() => {
+    const update = () => setRoute(routeFromPath(window.location.pathname));
+    window.addEventListener("popstate", update);
+    return () => window.removeEventListener("popstate", update);
+  }, []);
+  return <div className="shell"><aside><div className="brand"><div className="brand-mark">CM</div><div><strong>CipherMesh</strong><span>Operator Console</span></div></div>
+    <nav>{NAV.map(([path, label, icon]) => <button key={path} className={(route.page === "overview" && path === "/") || route.page === path.slice(1) ? "active" : ""} onClick={() => navigate(path)}><span>{icon}</span>{label}</button>)}</nav>
+    <div className="safety"><span className="safety-dot" />Simulation only<small>Mock Router · no funds</small></div>
+  </aside><div className="content">
+    {route.page === "overview" && <Overview />}{route.page === "create" && <CreateTask />}
+    {route.page === "task" && <TaskDetail taskId={route.taskId} />}{route.page === "approval" && <Approval taskId={route.taskId} />}
+    {route.page === "netting" && <Netting batchId={route.batchId} />}{route.page === "privacy" && <PrivacyDisclosure />}
+    {route.page === "evaluation" && <Evaluation />}{route.page === "zk" && <ZKProof />}
+  </div></div>;
+}
+
+export { routeFromPath, STATUS_LABELS };

@@ -426,7 +426,7 @@ class StealthDispatcher:
         then http://localhost:8545.
     backend : str | None
         "uniswap" | "1inch" | "mock".  Falls back to SWAP_BACKEND env var,
-        then "uniswap".
+        then the safe local default "mock".
     mnemonic : str | None
         BIP-39 mnemonic.  Falls back to MNEMONIC env var.  Required unless
         backend is "mock".

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import (
     BigInteger,
@@ -38,6 +38,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    inspect,
+    text,
 )
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -116,6 +118,10 @@ class ProcessedIntentRow(Base):
     side: Mapped[str] = mapped_column(String, nullable=False)
     amount: Mapped[str] = mapped_column(String, nullable=False)
     limit_price: Mapped[str] = mapped_column(String, nullable=False)
+    originating_principal_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    approval_request_id: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    approval_digest: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    coordination_batch_id: Mapped[Optional[str]] = mapped_column(String, nullable=True, index=True)
     intent_json: Mapped[str] = mapped_column(Text, nullable=False)
     received_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
     expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -242,10 +248,48 @@ Index("ix_audit_settlement", AuditRow.__table__.c.settlement_id)
 
 _engine:  AsyncEngine | None = None
 _Session: async_sessionmaker[AsyncSession] | None = None
+MIGRATION_HEAD = "0002_innovatex_p0"
 
 
 def _db_url() -> str:
-    return os.getenv("LEDGER_DB_URL", "sqlite+aiosqlite:///ledger.db")
+    return os.getenv(
+        "DATABASE_URL",
+        os.getenv("LEDGER_DB_URL", "sqlite+aiosqlite:///ledger.db"),
+    )
+
+
+def _register_all_models() -> None:
+    """Import every ORM module before schema inspection or development bootstrap."""
+    import src.agent_protocol.store  # noqa: F401
+    import src.agent_runtime.store  # noqa: F401
+
+
+async def schema_status() -> dict[str, Any]:
+    """Return safe migration state without exposing the database URL."""
+    if _engine is None:
+        return {
+            "connected": False,
+            "migration_version": None,
+            "expected_version": MIGRATION_HEAD,
+            "missing_tables": [],
+        }
+    _register_all_models()
+    async with _engine.connect() as conn:
+        tables = set(
+            await conn.run_sync(lambda sync_conn: inspect(sync_conn).get_table_names())
+        )
+        version = None
+        if "alembic_version" in tables:
+            version = (
+                await conn.execute(text("SELECT version_num FROM alembic_version"))
+            ).scalar_one_or_none()
+    expected = set(Base.metadata.tables)
+    return {
+        "connected": True,
+        "migration_version": version,
+        "expected_version": MIGRATION_HEAD,
+        "missing_tables": sorted(expected - tables),
+    }
 
 
 async def init_db() -> None:
@@ -259,13 +303,28 @@ async def init_db() -> None:
     if _engine is not None:
         return
 
+    _register_all_models()
     url = _db_url()
     _engine = create_async_engine(url, echo=False)
-    async with _engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    environment = os.getenv("APP_ENV", "development").strip().lower()
+    if environment != "production":
+        async with _engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    else:
+        status = await schema_status()
+        if (
+            status["migration_version"] != MIGRATION_HEAD
+            or status["missing_tables"]
+        ):
+            await _engine.dispose()
+            _engine = None
+            raise RuntimeError(
+                "production database is not at the required migration head; "
+                "run `alembic upgrade head` before startup"
+            )
 
     _Session = async_sessionmaker(_engine, expire_on_commit=False)
-    logger.info("db: initialised  url=%s", url)
+    logger.info("db: initialised")
 
 
 def get_session() -> AsyncSession:

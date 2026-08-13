@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum
 
 from pydantic import BaseModel, Field, field_validator
@@ -29,6 +30,14 @@ class ApprovalRequest(BaseModel):
     constraint_capsule_id: str
     approval_digest: str
     requested_by: str
+    originating_principal_id: str = Field(min_length=1)
+    required_approver_id: str = Field(min_length=1)
+    intent_id: str = Field(min_length=1)
+    symbol: str = Field(min_length=1)
+    side: str = Field(pattern="^(BUY|SELL)$")
+    quantity: Decimal = Field(gt=0)
+    limit_price: Decimal = Field(gt=0)
+    binding_schema_version: str = "2.0"
     status: ApprovalStatus = ApprovalStatus.PENDING
     version: int = 1
     created_at: datetime = Field(default_factory=utc_now)
@@ -75,11 +84,18 @@ class OperatorAuthorizer:
         if environment in {"test", "development"}:
             allowed = {
                 item.strip() for item in
-                os.getenv("APPROVAL_TEST_OPERATORS", "test-operator").split(",")
+                os.getenv(
+                    "APPROVAL_TEST_OPERATORS",
+                    "test-operator,agent-a-approver,agent-b-approver",
+                ).split(",")
                 if item.strip()
             }
         else:
             configured = os.getenv("APPROVAL_OPERATOR_IDS", "")
+            auth_mode = os.getenv("OPERATOR_AUTH_MODE", "").casefold()
+            token_configured = bool(os.getenv("OPERATOR_TOKEN", ""))
+            if not configured and auth_mode == "token" and token_configured:
+                configured = "configured-operator"
             if not configured:
                 raise ProtocolError(
                     "OPERATOR_AUTH_NOT_CONFIGURED",

@@ -46,7 +46,10 @@ async def run_fixed_collaboration(
     corpus_path: Path | None = None,
     execute: bool = False,
 ) -> CollaborationResult:
-    """Recommended fixed-order Agent entry point for the Phase-4 MVP."""
+    """Compatibility fixed-order workflow used by tests and baseline evaluation.
+
+    New applications should use ``DynamicAgentRuntime`` through ``src.cli``.
+    """
     await init_db()
     store = ArtifactStore()
     registry = build_registry(store, corpus_path)

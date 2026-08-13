@@ -25,6 +25,7 @@ from .db import (
 )
 from .engine import BatchResult
 from .models import Intent
+from .netting import ExactNettingSummary, canonical_decimal
 
 SCHEMA_VERSION = "1.0"
 PLAN_VERSION = "1.0"
@@ -33,6 +34,12 @@ MIN_EXECUTION_QUANTITY = Decimal("0.00000001")
 
 class IntentConflictError(RuntimeError):
     pass
+
+
+class IntentApprovalError(RuntimeError):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -112,6 +119,10 @@ async def register_verified_intent(
         side=intent.side.value,
         amount=str(Decimal(str(intent.amount))),
         limit_price=str(Decimal(str(intent.limit_price))),
+        originating_principal_id=intent.originating_principal_id,
+        approval_request_id=intent.approval_request_id,
+        approval_digest=intent.approval_digest,
+        coordination_batch_id=intent.coordination_batch_id,
         intent_json=_canonical_json(intent.model_dump(mode="json")),
         received_at=now,
         expires_at=intent.proof_expires_at or 0,
@@ -131,21 +142,83 @@ async def register_verified_intent(
     return IntentRegistration(True, row.order_id, row.status, None)
 
 
-async def load_unsettled_intents() -> list[Intent]:
+async def validate_coordinated_approval(intent: Intent, *, now_ms: int | None = None) -> None:
+    """Fail closed when a coordinated intent is not bound to its approved resource."""
+    if not intent.coordination_batch_id:
+        return
+    required = {
+        "originating_principal_id": intent.originating_principal_id,
+        "approval_request_id": intent.approval_request_id,
+        "approval_digest": intent.approval_digest,
+    }
+    missing = [name for name, value in required.items() if not value]
+    if missing:
+        raise IntentApprovalError(
+            "INTENT_APPROVAL_BINDING_MISSING", ",".join(missing)
+        )
+    from src.agent_runtime.store import ApprovalRequestRow, AgentTaskRow
+    from src.agent_runtime.state import CipherMeshState
+
+    current_ms = int(time.time() * 1000) if now_ms is None else now_ms
     async with get_session() as session:
+        approval = await session.get(ApprovalRequestRow, intent.approval_request_id)
+        task_row = await session.get(AgentTaskRow, intent.task_id)
+    if approval is None or task_row is None:
+        raise IntentApprovalError("INTENT_APPROVAL_NOT_FOUND", intent.order_id or "")
+    if approval.status != "APPROVED":
+        raise IntentApprovalError("INTENT_APPROVAL_REQUIRED", approval.status)
+    if approval.expires_at <= current_ms:
+        raise IntentApprovalError("INTENT_APPROVAL_EXPIRED", approval.approval_request_id)
+    state = CipherMeshState.model_validate_json(task_row.state_json)
+    task = state.task_spec_snapshot
+    expected = {
+        "task_id": intent.task_id,
+        "intent_id": intent.order_id,
+        "originating_principal_id": intent.originating_principal_id,
+        "approval_digest": intent.approval_digest,
+        "symbol": intent.symbol,
+        "side": intent.side.value,
+        "quantity": str(Decimal(str(intent.amount))),
+        "limit_price": str(Decimal(str(intent.limit_price))),
+    }
+    actual = {
+        "task_id": approval.task_id,
+        "intent_id": approval.intent_id,
+        "originating_principal_id": approval.originating_principal_id,
+        "approval_digest": approval.approval_digest,
+        "symbol": approval.symbol,
+        "side": approval.side,
+        "quantity": str(Decimal(approval.quantity)),
+        "limit_price": str(Decimal(approval.limit_price)),
+    }
+    if expected != actual or task.get("coordination_batch_id") != intent.coordination_batch_id:
+        raise IntentApprovalError(
+            "INTENT_APPROVAL_BINDING_MISMATCH",
+            "intent no longer matches its approved resource",
+        )
+
+
+async def load_unsettled_intents(*, include_coordinated: bool = True) -> list[Intent]:
+    async with get_session() as session:
+        query = select(ProcessedIntentRow).where(
+            ProcessedIntentRow.status == "VERIFIED"
+        )
+        if not include_coordinated:
+            query = query.where(ProcessedIntentRow.coordination_batch_id.is_(None))
         rows = (
             await session.execute(
-                select(ProcessedIntentRow)
-                .where(ProcessedIntentRow.status == "VERIFIED")
-                .order_by(ProcessedIntentRow.received_at, ProcessedIntentRow.order_id)
+                query.order_by(
+                    ProcessedIntentRow.received_at, ProcessedIntentRow.order_id
+                )
             )
         ).scalars().all()
     return [Intent.model_validate_json(row.intent_json) for row in rows]
 
 
-def _batch_result_json(result: BatchResult) -> str:
-    return _canonical_json(
-        {
+def _batch_result_json(
+    result: BatchResult, exact_summary: ExactNettingSummary | None = None,
+) -> str:
+    value = {
             "batch_id": result.batch_id,
             "clearing_price": result.clearing_price,
             "matched_volume": result.matched_volume,
@@ -163,7 +236,9 @@ def _batch_result_json(result: BatchResult) -> str:
             ],
             "net_exposure": result.match_result.net_exposure.model_dump(mode="json"),
         }
-    )
+    if exact_summary is not None:
+        value["exact_netting"] = exact_summary.api_dict()
+    return _canonical_json(value)
 
 
 async def persist_batch_and_execution_jobs(
@@ -172,14 +247,24 @@ async def persist_batch_and_execution_jobs(
     *,
     now_ms: int | None = None,
     fail_after_settlement: bool = False,
+    exact_summary: ExactNettingSummary | None = None,
+    correlation_id: str | None = None,
 ) -> list[str]:
     """Commit settlement and non-zero execution outbox job atomically."""
     intents = list(intents)
     now = int(time.time() * 1000) if now_ms is None else now_ms
     symbol = next((i.symbol or i.agent_id for i in intents), "UNKNOWN")
-    trace_id = next((i.trace_id for i in intents if i.trace_id), result.batch_id)
+    trace_id = correlation_id or next(
+        (i.trace_id for i in intents if i.trace_id), result.batch_id
+    )
     exposure = result.match_result.net_exposure
-    quantity = Decimal(str(exposure.amount))
+    quantity = (
+        exact_summary.external_execution_quantity
+        if exact_summary is not None else Decimal(str(exposure.amount))
+    )
+    net_side = exact_summary.net_side if exact_summary is not None else (
+        exposure.side.value if exposure.side else None
+    )
     job_ids: list[str] = []
 
     async with get_session() as session:
@@ -200,11 +285,15 @@ async def persist_batch_and_execution_jobs(
                     settlement_id=result.batch_id,
                     trace_id=trace_id,
                     symbol=symbol,
-                    clearing_price=str(Decimal(str(result.clearing_price))),
-                    matched_volume=str(Decimal(str(result.matched_volume))),
-                    net_side=exposure.side.value if exposure.side else None,
-                    net_quantity=str(quantity),
-                    result_json=_batch_result_json(result),
+                    clearing_price=canonical_decimal(
+                        Decimal(str(result.clearing_price))
+                    ),
+                    matched_volume=canonical_decimal(
+                        Decimal(str(result.matched_volume))
+                    ),
+                    net_side=net_side,
+                    net_quantity=canonical_decimal(quantity),
+                    result_json=_batch_result_json(result, exact_summary),
                     settled_at=now,
                 )
             )
@@ -224,11 +313,11 @@ async def persist_batch_and_execution_jobs(
                     row.settlement_id = result.batch_id
                     row.status = "SETTLED"
 
-            if exposure.side is not None and quantity >= MIN_EXECUTION_QUANTITY:
+            if net_side is not None and quantity >= MIN_EXECUTION_QUANTITY:
                 job_id = str(
                     uuid.uuid5(
                         uuid.NAMESPACE_URL,
-                        f"ciphermesh:{result.batch_id}:{symbol}:{exposure.side.value}",
+                        f"ciphermesh:{result.batch_id}:{symbol}:{net_side}",
                     )
                 )
                 session.add(
@@ -237,8 +326,8 @@ async def persist_batch_and_execution_jobs(
                         settlement_id=result.batch_id,
                         trace_id=trace_id,
                         symbol=symbol,
-                        side=exposure.side.value,
-                        net_quantity=str(quantity),
+                        side=net_side,
+                        net_quantity=canonical_decimal(quantity),
                         constraints_json=_canonical_json(
                             {"limit_prices": [str(i.limit_price) for i in intents]}
                         ),

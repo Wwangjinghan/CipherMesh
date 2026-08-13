@@ -70,7 +70,8 @@ def orchestrator(state: PipelineState) -> dict:
         return {"final_order": None, "witness": None, "errors": errors}
 
     # ── Gate 3: sanity-check price and quantity ───────────────────────────
-    price = state.get("current_price", 0.0)
+    market_price = state.get("current_price", 0.0)
+    price = state.get("order_limit_price") or market_price
     qty   = risk["position_size"]
     if price <= 0 or qty <= 0:
         errors.append("orchestrator: price or quantity is zero — order suppressed")
@@ -89,7 +90,7 @@ def orchestrator(state: PipelineState) -> dict:
     witness = generate_witness(
         # Miner outputs — full price list for prices_commitment hash
         prices=all_prices,
-        current_price=price,
+        current_price=market_price,
         fetched_at=state.get("fetched_at", 0),
         symbol=state.get("symbol", "UNKNOWN"),
         exchange=state.get("exchange", "unknown"),

@@ -37,6 +37,7 @@ eth-account>=0.13.0
 # Layer 2 — CoW execution layer + persistence
 fastapi>=0.111.0
 sqlalchemy>=2.0.0
+alembic>=1.16.0,<2.0.0
 aiosqlite>=0.19.0
 uvicorn[standard]>=0.29.0
 polars>=0.20.0

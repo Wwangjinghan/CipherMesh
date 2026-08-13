@@ -61,6 +61,14 @@ def approval_decision(request, status=ApprovalStatus.APPROVED, operator="test-op
     )
 
 
+class MutableClock:
+    def __init__(self, value):
+        self.value = value
+
+    def __call__(self):
+        return self.value
+
+
 def test_state_round_trip_and_sensitive_runtime_objects_are_absent():
     state = CipherMeshState(
         task_id="t", trace_id="x", thread_id="t",
@@ -309,6 +317,80 @@ def test_expired_approval_and_unauthorized_operator_fail_closed(monkeypatch):
         assert persisted.current_status == TaskStatus.EXPIRED
         assert persisted.proof_receipt_ref is None
         assert persisted.layer2_intent_id is None
+    run(check())
+
+
+def test_pending_approval_expires_on_read_at_boundary_exactly_once():
+    async def check():
+        clock = MutableClock(utc_now())
+        runtime = DynamicAgentRuntime(clock=clock)
+        state = await runtime.create_task(scenario="BUY", execute=False)
+        request = await runtime.store.get_approval(state.task_id)
+
+        clock.value = request.expires_at - timedelta(milliseconds=1)
+        before = await runtime.store.get_approval(state.task_id)
+        assert before.status == ApprovalStatus.PENDING
+
+        clock.value = request.expires_at
+        expired = await runtime.store.get_approval(state.task_id)
+        repeated = await runtime.store.get_approval(state.task_id)
+        assert expired.status == repeated.status == ApprovalStatus.EXPIRED
+        assert expired.version == request.version + 1
+        assert expired.expires_at.tzinfo is not None
+        assert expired.expires_at.isoformat().endswith("+00:00")
+
+        persisted = await runtime.store.load_state(state.task_id)
+        assert persisted.current_status == TaskStatus.EXPIRED
+        assert persisted.approval_status == ApprovalStatus.EXPIRED.value
+        expiry_events = [
+            event for event in await runtime.store.events(state.task_id)
+            if event.event_type == "APPROVAL_EXPIRED"
+        ]
+        assert len(expiry_events) == 1
+    run(check())
+
+
+@pytest.mark.parametrize(
+    "decision_status",
+    [ApprovalStatus.APPROVED, ApprovalStatus.REJECTED],
+)
+def test_expired_approval_rejects_operator_decisions_with_injected_clock(
+    decision_status,
+):
+    async def check():
+        clock = MutableClock(utc_now())
+        runtime = DynamicAgentRuntime(clock=clock)
+        state = await runtime.create_task(scenario="BUY", execute=False)
+        request = await runtime.store.get_approval(state.task_id)
+        clock.value = request.expires_at
+
+        with pytest.raises(ProtocolError) as raised:
+            await runtime.approve(
+                state.task_id,
+                approval_decision(request, decision_status),
+            )
+        assert raised.value.code == "APPROVAL_EXPIRED"
+        persisted = await runtime.store.load_state(state.task_id)
+        assert persisted.proof_receipt_ref is None
+        assert persisted.layer2_intent_id is None
+    run(check())
+
+
+def test_expired_approval_rejects_resume_with_injected_clock():
+    async def check():
+        clock = MutableClock(utc_now())
+        runtime = DynamicAgentRuntime(clock=clock)
+        state = await runtime.create_task(scenario="BUY", execute=False)
+        request = await runtime.store.get_approval(state.task_id)
+        clock.value = request.expires_at
+
+        with pytest.raises(ProtocolError) as raised:
+            await runtime.resume(state.task_id)
+        assert raised.value.code == "APPROVAL_EXPIRED"
+        assert not any(
+            event.event_type == "TASK_RESUMED"
+            for event in await runtime.store.events(state.task_id)
+        )
     run(check())
 
 
@@ -649,4 +731,59 @@ def test_agent_task_api_exposes_state_events_approval_and_cancel():
             assert cancelled.json()["current_status"] == "CANCELLED"
             resumed = await client.post(f"/agent/tasks/{task_id}/resume")
             assert resumed.status_code == 409
+    run(check())
+
+
+def test_expired_approval_is_rejected_by_direct_api_requests():
+    async def check():
+        from src.layer2_cow.app import app
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            created = await client.post(
+                "/agent/tasks",
+                json={
+                    "scenario": "BUY",
+                    "execute": False,
+                    "max_steps": 32,
+                    "tool_budget": 20,
+                },
+            )
+            task_id = created.json()["task_id"]
+            approval = (
+                await client.get(f"/agent/tasks/{task_id}/approval")
+            ).json()
+            async with get_session() as session:
+                async with session.begin():
+                    await session.execute(
+                        update(ApprovalRequestRow)
+                        .where(
+                            ApprovalRequestRow.approval_request_id
+                            == approval["approval_request_id"]
+                        )
+                        .values(expires_at=0)
+                    )
+
+            authoritative = await client.get(
+                f"/agent/tasks/{task_id}/approval"
+            )
+            assert authoritative.status_code == 200
+            assert authoritative.json()["status"] == "EXPIRED"
+            for decision in ("APPROVED", "REJECTED"):
+                response = await client.post(
+                    f"/agent/tasks/{task_id}/approval",
+                    json={
+                        "approval_request_id": approval["approval_request_id"],
+                        "expected_version": authoritative.json()["version"],
+                        "decision": decision,
+                        "reason_code": "EXPIRED_API_TEST",
+                    },
+                )
+                assert response.status_code == 409
+                assert response.json()["error_code"] == "APPROVAL_EXPIRED"
+            resumed = await client.post(f"/agent/tasks/{task_id}/resume")
+            assert resumed.status_code == 409
+            assert resumed.json()["error_code"] == "APPROVAL_EXPIRED"
     run(check())

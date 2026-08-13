@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.agent_protocol.common import require_aware, utc_now
 from src.agent_protocol.errors import ProtocolError
+from src.agent_protocol.tasks import MAX_DETERMINISTIC_SEED
 
 
 STATE_SCHEMA_VERSION = "1.0"
@@ -18,6 +19,7 @@ class TaskStatus(str, Enum):
     RUNNING = "RUNNING"
     REPLANNING = "REPLANNING"
     WAITING_APPROVAL = "WAITING_APPROVAL"
+    WAITING_BATCH = "WAITING_BATCH"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     EXPIRED = "EXPIRED"
@@ -63,7 +65,8 @@ class SupervisorAction(str, Enum):
 ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
     TaskStatus.CREATED: {TaskStatus.RUNNING, TaskStatus.CANCELLED, TaskStatus.EXPIRED},
     TaskStatus.RUNNING: {
-        TaskStatus.REPLANNING, TaskStatus.WAITING_APPROVAL, TaskStatus.REJECTED,
+        TaskStatus.REPLANNING, TaskStatus.WAITING_APPROVAL, TaskStatus.WAITING_BATCH,
+        TaskStatus.REJECTED,
         TaskStatus.EXPIRED, TaskStatus.CANCELLED, TaskStatus.SUCCEEDED,
         TaskStatus.SUCCEEDED_NO_ACTION, TaskStatus.FAILED,
         TaskStatus.BUDGET_EXHAUSTED, TaskStatus.STEP_LIMIT_REACHED,
@@ -80,6 +83,10 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, set[TaskStatus]] = {
         TaskStatus.RUNNING, TaskStatus.EXPIRED, TaskStatus.CANCELLED,
         TaskStatus.FAILED, TaskStatus.BUDGET_EXHAUSTED,
         TaskStatus.STEP_LIMIT_REACHED,
+    },
+    TaskStatus.WAITING_BATCH: {
+        TaskStatus.SUCCEEDED, TaskStatus.EXPIRED, TaskStatus.CANCELLED,
+        TaskStatus.FAILED,
     },
 }
 
@@ -131,6 +138,9 @@ class CipherMeshState(BaseModel):
     risk_revision_count: int = Field(default=0, ge=0)
     tool_budget_used: int = Field(default=0, ge=0)
     token_budget_used: int = Field(default=0, ge=0)
+    deterministic_seed: int = Field(
+        default=17, ge=0, le=MAX_DETERMINISTIC_SEED
+    )
     error_history: list[RuntimeErrorRecord] = Field(default_factory=list)
     event_sequence: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=utc_now)
@@ -145,6 +155,19 @@ class CipherMeshState(BaseModel):
     selected_action: SupervisorAction | None = None
     layer2_intent_id: str | None = None
     runtime_config: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_legacy_seed(cls, value):
+        if isinstance(value, dict) and "deterministic_seed" not in value:
+            snapshot = value.get("task_spec_snapshot") or {}
+            config = value.get("runtime_config") or {}
+            seed = snapshot.get(
+                "deterministic_seed",
+                config.get("deterministic_seed", config.get("random_seed", 17)),
+            )
+            value = {**value, "deterministic_seed": seed}
+        return value
 
     @field_validator("created_at", "updated_at", "deadline")
     @classmethod

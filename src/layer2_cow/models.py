@@ -152,6 +152,10 @@ class Intent(BaseModel):
     proof_expires_at: Optional[int] = None
     public_inputs: Optional[list[int]] = None
     proof_receipt: Optional[dict[str, Any]] = None
+    originating_principal_id: Optional[str] = None
+    approval_request_id: Optional[str] = None
+    approval_digest: Optional[str] = None
+    coordination_batch_id: Optional[str] = None
     zk_proof: Optional[str] = None          # deprecated raw-proof compatibility
     timestamp: int = Field(default_factory=lambda: int(time.time() * 1000))
     schema_version: str = "1.0"

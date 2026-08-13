@@ -73,9 +73,12 @@ class EvaluationRunner:
                     if run_digest in existing:
                         results.append(existing[run_digest])
                         continue
-                    db_path = str(
-                        (self.output / "db" / f"{case.case_id}-{name}-{seed}.db").resolve()
-                    )
+                    # Persist a run-relative logical location.  Absolute host
+                    # paths are neither needed for replay nor suitable for
+                    # committed example traces.
+                    db_path = (
+                        Path("db") / f"{case.case_id}-{name}-{seed}.db"
+                    ).as_posix()
                     try:
                         trace = BASELINES[name]().run(case, seed, db_path)
                         result = evaluate_trace(case, trace, run_digest)
