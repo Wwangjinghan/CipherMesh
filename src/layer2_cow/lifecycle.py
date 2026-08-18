@@ -196,6 +196,15 @@ async def validate_coordinated_approval(intent: Intent, *, now_ms: int | None = 
             "INTENT_APPROVAL_BINDING_MISMATCH",
             "intent no longer matches its approved resource",
         )
+    if approval.signature_mode == "EIP712_V1":
+        from src.agent_runtime.store import RuntimeStore
+        try:
+            await RuntimeStore().verify_signed_approval_evidence(
+                approval.approval_request_id
+            )
+        except Exception as exc:
+            code = getattr(exc, "code", "SIGNATURE_INVALID")
+            raise IntentApprovalError(code, "signed approval evidence is invalid") from exc
 
 
 async def load_unsettled_intents(*, include_coordinated: bool = True) -> list[Intent]:

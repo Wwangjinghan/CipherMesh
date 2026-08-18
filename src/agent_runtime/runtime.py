@@ -13,6 +13,8 @@ from src.agent_protocol.artifacts import (
 from src.agent_protocol.common import content_digest, utc_now
 from src.agent_protocol.constraints import RiskDecision
 from src.agent_protocol.errors import ProtocolError
+from src.config import load_settings
+from src.crypto_governance.approval import deployment_domain, prepare_signed_approval
 from src.agent_protocol.roles import (
     build_registry, envelope, manifests, quant_agent, research_agent, risk_agent,
 )
@@ -31,13 +33,15 @@ from sqlalchemy import select
 
 from .models import (
     ApprovalDecision, ApprovalRequest, ApprovalStatus, OperatorAuthorizer,
+    SignatureMode,
 )
 from .errors import classify_error
 from .planner import (
     DeterministicSupervisorPlanner, SupervisorStateSummary,
 )
 from .state import (
-    CipherMeshState, SupervisorAction, TERMINAL_STATUSES, TaskStatus,
+    CipherMeshState, RuntimeErrorRecord, SupervisorAction, TERMINAL_STATUSES,
+    TaskStatus,
 )
 from .store import RuntimeStore, SqliteLangGraphSaver
 
@@ -270,6 +274,11 @@ class DynamicAgentRuntime:
                 raise ProtocolError(
                     "APPROVAL_EXPIRED", request.approval_request_id
                 )
+            if request.signature_mode == SignatureMode.EIP712_V1:
+                await self.store.resolve_approval(
+                    task_id, decision, self.operator_authorizer
+                )
+                return state
             if (
                 request.status == decision.decision
                 and request.resolved_by == decision.operator_id
@@ -379,11 +388,11 @@ class DynamicAgentRuntime:
                     dedupe_key=f"TOOL_DENIED:{journal.journal_id}",
                 )
             classification = classify_error(exc.code)
-            state.error_history.append({
-                "error_code": exc.code, "node": action.value,
-                "retryable": classification.retryable,
-                "summary": str(exc)[:240],
-            })
+            state.error_history.append(RuntimeErrorRecord(
+                error_code=exc.code, node=action.value,
+                retryable=classification.retryable,
+                summary=str(exc)[:240],
+            ))
             if exc.code == "TASK_EXPIRED":
                 state.transition(TaskStatus.EXPIRED)
             else:
@@ -605,8 +614,33 @@ class DynamicAgentRuntime:
                 symbol=proposed.payload.symbol, side=proposed.payload.side,
                 quantity=str(proposed.payload.quantity),
                 limit_price=str(proposed.payload.limit_price),
+                agent_id=proposed.producer_agent_id,
+                intent_version=proposed.schema_version,
+                policy_version=capsule.policy_version,
+                constraint_digest=capsule.constraint_digest,
                 expires_at=min(state.deadline, capsule.expires_at),
             )
+            settings = load_settings()
+            if settings.approval_signature_mode == SignatureMode.EIP712_V1.value:
+                bound_domain = deployment_domain(
+                    settings.signature_project_id,
+                    settings.signature_deployment_id,
+                    settings.signature_environment,
+                )
+                binding = await self.store.active_approver_key(
+                    approver_id=task.required_approver_id,
+                    deployment_domain=bound_domain,
+                    environment=settings.signature_environment,
+                )
+                request = prepare_signed_approval(
+                    request,
+                    expected_signer_address=binding.signer_address,
+                    expected_key_version=binding.key_version,
+                    project_id=settings.signature_project_id,
+                    deployment_id=settings.signature_deployment_id,
+                    environment=settings.signature_environment,
+                    chain_id=settings.eip712_chain_id,
+                )
             request = await self.store.create_approval(request, state)
             state.approval_request_id = request.approval_request_id
             state.approval_status = request.status.value
@@ -903,6 +937,10 @@ class DynamicAgentRuntime:
         if request.expires_at <= utc_now():
             raise ProtocolError("APPROVAL_EXPIRED", request.approval_request_id)
         await self._verify_approval_digest(state, request)
+        if request.signature_mode == SignatureMode.EIP712_V1:
+            await self.store.verify_signed_approval_evidence(
+                request.approval_request_id
+            )
 
     @staticmethod
     def _journal_inputs(state, action):

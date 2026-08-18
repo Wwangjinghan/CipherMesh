@@ -395,7 +395,12 @@ function Approval({ taskId }: { taskId: string }) {
     intent?.quantity,
     String(intent?.symbol || state.data?.task.symbol || ""),
   );
+  const signed = approval?.signature_mode === "EIP712_V1";
+  const shortHex = (value: string | null | undefined) => value
+    ? `${value.slice(0, 14)}…${value.slice(-8)}`
+    : "—";
   return <main><header className="page-header"><div><p className="eyebrow">HUMAN SAFETY GATE</p><h1>Approval review</h1></div></header>
+    {signed && <div className="simulation-banner">LOCAL DEMO SIGNER · SIMULATED FUNDS · MOCK ROUTER · NOT PRIVATE MATCHING · NO PRODUCTION KEY CUSTODY</div>}
     <StateView loading={state.loading} error={state.error}>{state.data && approval ? <div className="panel approval-card">
       <div className="approval-head"><StatusPill status={displayStatus || "EXPIRED"} /><code>v{approval.version} · {approval.approval_digest_short}</code></div>
       <div className="approval-grid">
@@ -404,11 +409,26 @@ function Approval({ taskId }: { taskId: string }) {
         <KeyValue label="Signal" value={state.data.task.signal || "—"} /><KeyValue label="Risk" value={state.data.task.risk_decision || "—"} />
         <KeyValue label="Constraint" value={state.data.constraint?.constraint_digest_short || "—"} /><KeyValue label="Expiry" value={formatExpiry(approval.expires_at)} />
         <KeyValue label="Remaining" value={expired ? "Expired" : `Expires in ${timing.remaining}`} />
+        <KeyValue label="Signature mode" value={approval.signature_mode} />
+        {signed && <>
+          <KeyValue label="Commitment version" value={`Canonical Intent v${approval.canonical_intent_version || "?"}`} />
+          <KeyValue label="Intent commitment" value={shortHex(approval.intent_commitment)} title={approval.intent_commitment || undefined} />
+          <KeyValue label="Expected signer" value={shortHex(approval.expected_signer_address)} title={approval.expected_signer_address || undefined} />
+          <KeyValue label="Key version" value={String(approval.expected_key_version || "—")} />
+          <KeyValue label="EIP-712 domain" value={`${approval.signature_domain?.environment || "—"} · chain ${approval.signature_domain?.chainId || "—"}`} />
+          <KeyValue label="Authorization nonce" value={approval.authorization_nonce_short ? `${approval.authorization_nonce_short}…` : "—"} />
+          <KeyValue label="Signature deadline" value={approval.signature_deadline ? formatExpiry(approval.signature_deadline) : "—"} />
+          <KeyValue label="Signature status" value={approval.signature_status} />
+          <KeyValue label="Verified signer" value={shortHex(approval.verified_signer_address)} title={approval.verified_signer_address || undefined} />
+          <KeyValue label="Nonce status" value={approval.nonce_status} />
+        </>}
       </div>
+      {signed && approval.signature_status === "VERIFIED" && <div className="crypto-verification"><strong>INTENT COMMITTED</strong><strong>EIP-712 SIGNATURE VERIFIED</strong><strong>AUTHORIZED NONCE CONSUMED</strong></div>}
+      {signed && approval.signature_status !== "VERIFIED" && <p className="expiry-notice">This request requires the isolated LOCAL DEMO SIGNER CLI. The browser does not hold or use a private key.</p>}
       {expired && <p className="expiry-notice">This approval request has expired. Create a new task or request a new approval.</p>}
       {message && <p className="form-error">{message}</p>}
-      <div className="approval-actions"><button className="danger" disabled={expired || approval.status !== "PENDING"} onClick={() => void resolve("REJECTED")}>Reject</button>
-      <button disabled={expired || approval.status !== "PENDING"} onClick={() => void resolve("APPROVED")}>Approve exact plan</button></div>
+      <div className="approval-actions"><button className="danger" disabled={signed || expired || approval.status !== "PENDING"} onClick={() => void resolve("REJECTED")}>Reject</button>
+      <button disabled={signed || expired || approval.status !== "PENDING"} onClick={() => void resolve("APPROVED")}>{signed ? "Sign with local CLI" : "Approve exact plan"}</button></div>
     </div> : <div className="panel muted">No pending approval for this task.</div>}</StateView>
   </main>;
 }
@@ -464,6 +484,7 @@ function GrossIntentCard({
   busy: boolean;
 }) {
   const pending = item.approval_status === "PENDING";
+  const signed = item.signature_mode === "EIP712_V1";
   return <article className={`intent-card intent-${item.side.toLowerCase()}`}>
     <div className="approval-head"><div><p className="eyebrow">{item.agent}</p><h2>{item.side} {item.quantity} {item.asset.split("/")[0]}</h2></div><StatusPill status={item.approval_status} /></div>
     <KeyValue label="Limit price" value={`${item.limit_price} ${item.asset.split("/")[1]}`} />
@@ -471,9 +492,14 @@ function GrossIntentCard({
     <KeyValue label="Proof" value={`${item.proof_status}${item.proof_provider ? ` · ${item.proof_provider}` : ""}`} />
     <KeyValue label="Intent" value={item.intent_id ? item.intent_id.slice(0, 14) : "pending approval"} title={item.intent_id} />
     <KeyValue label="Expiry" value={item.approval_expiry ? formatExpiry(item.approval_expiry) : "unavailable"} />
+    <KeyValue label="Signature" value={`${item.signature_mode} · ${item.signature_status}`} />
+    {signed && <><KeyValue label="Intent commitment" value={item.intent_commitment ? `${item.intent_commitment.slice(0, 14)}…` : "pending"} title={item.intent_commitment || undefined} />
+      <KeyValue label="Expected signer" value={item.expected_signer_address ? `${item.expected_signer_address.slice(0, 12)}…` : "unavailable"} title={item.expected_signer_address || undefined} />
+      <KeyValue label="Verified signer" value={item.verified_signer_address ? `${item.verified_signer_address.slice(0, 12)}…` : "pending"} title={item.verified_signer_address || undefined} />
+      <KeyValue label="Nonce" value={`${item.authorization_nonce_short || "unavailable"} · ${item.nonce_status}`} /></>}
     <div className="approval-actions compact">
-      <button className="danger" disabled={!pending || busy} onClick={() => onResolve(item, "REJECTED")}>Reject</button>
-      <button disabled={!pending || busy} onClick={() => onResolve(item, "APPROVED")}>Approve as {item.required_approver}</button>
+      <button className="danger" disabled={signed || !pending || busy} onClick={() => onResolve(item, "REJECTED")}>Reject</button>
+      <button disabled={signed || !pending || busy} onClick={() => onResolve(item, "APPROVED")}>{signed ? "Use LOCAL DEMO SIGNER CLI" : `Approve as ${item.required_approver}`}</button>
     </div>
   </article>;
 }

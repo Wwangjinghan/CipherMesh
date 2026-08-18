@@ -354,6 +354,68 @@ describe("CipherMesh console", () => {
     expect(body.operator_id).toBeUndefined();
   });
 
+  it("shows signed approval evidence while keeping browser approval disabled", async () => {
+    const signedDetail = {
+      ...detail,
+      approval: {
+        ...detail.approval,
+        signature_mode: "EIP712_V1",
+        canonical_intent_version: "1",
+        intent_commitment_scheme: "KECCAK256_SALTED_CANONICAL_INTENT_V1",
+        intent_commitment: `0x${"12".repeat(32)}`,
+        expected_signer_address: "0x1111111111111111111111111111111111111111",
+        expected_key_version: 1,
+        authorization_nonce_short: "0xabcdef123456",
+        signature_deadline: "2099-01-01T00:00:00Z",
+        signature_status: "REQUIRED",
+        verified_signer_address: null,
+        nonce_status: "AVAILABLE",
+        signature_domain: {
+          name: "CipherMesh", version: "1", chainId: 31337,
+          environment: "demo-signed", deploymentId: "local-demo",
+          deploymentDomain: "ciphermesh:local-demo:demo-signed",
+        },
+        signer_disclosure: "LOCAL DEMO SIGNER — NO PRODUCTION KEY CUSTODY",
+      },
+    };
+    window.history.replaceState({}, "", "/tasks/task-123/approval");
+    vi.stubGlobal("fetch", vi.fn(() => response(signedDetail)));
+    render(<App />);
+    expect((await screen.findAllByText(/LOCAL DEMO SIGNER/)).length).toBeGreaterThan(0);
+    expect(screen.getByText("EIP712_V1")).toBeInTheDocument();
+    expect(screen.getByText("REQUIRED")).toBeInTheDocument();
+    expect(screen.getByText("AVAILABLE")).toBeInTheDocument();
+    expect(screen.getByText("Sign with local CLI")).toBeDisabled();
+    expect(screen.getByText("Reject")).toBeDisabled();
+    expect(JSON.stringify(signedDetail)).not.toContain("private_key");
+  });
+
+  it("renders all three persisted verification receipts after signed approval", async () => {
+    const verified = {
+      ...detail,
+      approval: {
+        ...detail.approval,
+        signature_mode: "EIP712_V1",
+        canonical_intent_version: "1",
+        intent_commitment: `0x${"12".repeat(32)}`,
+        expected_signer_address: "0x1111111111111111111111111111111111111111",
+        expected_key_version: 1,
+        authorization_nonce_short: "0xabcdef123456",
+        signature_deadline: "2099-01-01T00:00:00Z",
+        signature_status: "VERIFIED",
+        verified_signer_address: "0x1111111111111111111111111111111111111111",
+        nonce_status: "CONSUMED",
+        signature_domain: { environment: "demo-signed", chainId: 31337 },
+      },
+    };
+    window.history.replaceState({}, "", "/tasks/task-123/approval");
+    vi.stubGlobal("fetch", vi.fn(() => response(verified)));
+    render(<App />);
+    expect(await screen.findByText("INTENT COMMITTED")).toBeInTheDocument();
+    expect(screen.getByText("EIP-712 SIGNATURE VERIFIED")).toBeInTheDocument();
+    expect(screen.getByText("AUTHORIZED NONCE CONSUMED")).toBeInTheDocument();
+  });
+
   it("shows an unexpired backend PENDING approval with a countdown", async () => {
     window.history.replaceState({}, "", "/tasks/task-123/approval");
     vi.stubGlobal("fetch", vi.fn(() => response(detail)));

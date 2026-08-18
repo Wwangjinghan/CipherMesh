@@ -2,6 +2,73 @@
 
 日期：2026-08-04
 
+## P1-A verified freeze — 2026-08-18
+
+This section supersedes the earlier collection and regression counts below.
+
+```text
+P1-A Signed Intent Approval and Replay Protection
+Status: VERIFIED
+Automated acceptance: PASSED
+Black-box negative acceptance: PASSED
+Real-browser acceptance: PASSED
+
+pytest --collect-only -q -p no:cacheprovider
+420 tests collected
+
+pytest -q -m "not ezkl" -p no:cacheprovider
+419 passed, 1 deselected
+
+pytest -q tests/test_crypto_governance.py -p no:cacheprovider
+40 passed
+
+pytest -q tests/test_innovatex_p0.py -p no:cacheprovider
+13 passed
+
+pytest -q -m "ezkl" -p no:cacheprovider
+1 passed
+
+frontend: npm test
+38 passed
+
+frontend: npm run lint / npm run typecheck / npm run build
+passed
+
+python -m compileall -q src tests run_agents.py
+passed
+
+migration upgrade / downgrade / re-upgrade, P0 backfill, P1-A constraints
+passed
+
+git diff --check
+passed
+```
+
+The black-box run confirmed identical retry as `200` with
+`idempotent_replay=true`, one approval-granted event, and no second nonce
+consumption. Cross-request signature replay, a BUY 100 to BUY 120 commitment
+tamper, and a REJECT signature submitted as APPROVE each returned
+`403 / SIGNER_MISMATCH`. In each negative case the target approval remained
+`PENDING`, its nonce remained `AVAILABLE`, and zero execution jobs were
+created.
+
+User-supplied real-browser acceptance evidence confirmed two distinct verified
+signers, two consumed nonces, visible EIP-712/commitment/key-version evidence,
+gross BUY 100, gross SELL 80, internal match 80, residual BUY 20, one completed
+Mock execution job, accurate simulation/privacy boundaries, and no red console
+errors after refresh. This repository does not claim to contain the user's
+screenshots.
+
+The result is `P1A_ACCEPTED_WITH_NON_BLOCKING_UI_POLISH_ITEMS`. Deferred UI
+polish: render the netting-reduction ratio as `88.9%`, and distinguish an
+expired pending approval from the elapsed authorization window of an already
+approved/executed historical request. Neither item changes the accepted
+cryptographic, safety, accounting, or idempotency behavior.
+
+P1-A remains a local signed-approval demonstration. It is not a ZK policy
+proof, circuit-bound intent, private matching, institutional key custody,
+on-chain settlement, real-funds execution, or production readiness.
+
 ## 结论
 
 ```text

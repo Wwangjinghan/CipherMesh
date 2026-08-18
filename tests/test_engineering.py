@@ -112,12 +112,12 @@ def test_initial_migration_upgrade_constraints_and_disposable_downgrade(tmp_path
             for row in connection.execute("PRAGMA index_list(processed_intents)")
         }
     assert set(Base.metadata.tables).issubset(tables)
-    assert version == "0002_innovatex_p0"
+    assert version == "0003_p1a_signed"
     assert {
         "sqlite_autoindex_processed_intents_2",
         "sqlite_autoindex_processed_intents_3",
     }.intersection(indexes)
-    assert _alembic(database, "current").stdout.strip().startswith("0002_innovatex_p0")
+    assert _alembic(database, "current").stdout.strip().startswith("0003_p1a_signed")
     _alembic(database, "downgrade", "base")
     with sqlite3.connect(database) as connection:
         remaining = {
@@ -127,6 +127,52 @@ def test_initial_migration_upgrade_constraints_and_disposable_downgrade(tmp_path
             )
         }
     assert not set(Base.metadata.tables).intersection(remaining)
+
+
+def test_p1a_migration_backfills_p0_and_round_trips(tmp_path):
+    database = tmp_path / "p1a-migration.db"
+    _alembic(database, "upgrade", "0002_innovatex_p0")
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            """INSERT INTO approval_requests (
+                approval_request_id, task_id, trace_id, thread_id,
+                proposed_intent_artifact_id, signal_artifact_id, risk_artifact_id,
+                constraint_capsule_id, approval_digest, requested_by,
+                originating_principal_id, required_approver_id, intent_id,
+                symbol, side, quantity, limit_price, binding_schema_version,
+                status, version, created_at, expires_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                "legacy-approval", "task", "trace", "thread", "intent-artifact",
+                "signal", "risk", "capsule", "a" * 64, "supervisor-agent",
+                "principal", "approver", "intent", "BTC/USDT", "BUY", "1",
+                "65000", "2.0", "PENDING", 1, 1, 2,
+            ),
+        )
+        connection.commit()
+    _alembic(database, "upgrade", "head")
+    with sqlite3.connect(database) as connection:
+        row = connection.execute(
+            "SELECT signature_mode, agent_id, intent_version, policy_version "
+            "FROM approval_requests WHERE approval_request_id='legacy-approval'"
+        ).fetchone()
+        assert row == ("DISABLED", "supervisor-agent", "1.0", "risk-v1")
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "UPDATE approval_requests SET signature_mode='EIP712_V1' "
+                "WHERE approval_request_id='legacy-approval'"
+            )
+    _alembic(database, "downgrade", "0002_innovatex_p0")
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT status FROM approval_requests WHERE approval_request_id='legacy-approval'"
+        ).fetchone() == ("PENDING",)
+    _alembic(database, "upgrade", "head")
+    with sqlite3.connect(database) as connection:
+        assert connection.execute(
+            "SELECT signature_mode FROM approval_requests "
+            "WHERE approval_request_id='legacy-approval'"
+        ).fetchone() == ("DISABLED",)
 
 
 def test_production_startup_never_create_all(monkeypatch, tmp_path):

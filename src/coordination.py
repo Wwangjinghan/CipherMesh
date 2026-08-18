@@ -23,9 +23,11 @@ from src.agent_protocol.errors import ProtocolError
 from src.agent_protocol.tasks import MAX_DETERMINISTIC_SEED
 from src.agent_runtime.api import runtime
 from src.agent_runtime.models import ApprovalDecision, ApprovalStatus
+from src.agent_runtime.models import SignatureMode
 from src.agent_runtime.state import CipherMeshState, TaskStatus
 from src.agent_runtime.store import AgentTaskRow
 from src.auth import require_operator
+from src.config import load_settings
 from src.layer2_cow.db import (
     BatchSettlementRow, ExecutionJobRow, ProcessedIntentRow, get_session, init_db,
 )
@@ -143,8 +145,10 @@ async def settle_coordination_batch(batch_id: str) -> dict[str, Any]:
                 "BATCH_APPROVERS_NOT_INDEPENDENT", "approvers must be distinct"
             )
 
+        approval_modes: set[SignatureMode] = set()
         for state, spec in zip(states, specs, strict=True):
             approval = await runtime.store.get_approval(state.task_id)
+            approval_modes.add(approval.signature_mode)
             if approval.status != ApprovalStatus.APPROVED:
                 raise CoordinationError(
                     "BATCH_APPROVAL_REQUIRED",
@@ -160,11 +164,29 @@ async def settle_coordination_batch(batch_id: str) -> dict[str, Any]:
                     "BATCH_APPROVAL_EXPIRED", approval.approval_request_id
                 )
             await runtime._verify_approval_digest(state, approval)
+            if approval.signature_mode == SignatureMode.EIP712_V1:
+                await runtime.store.verify_signed_approval_evidence(
+                    approval.approval_request_id
+                )
             await runtime._validate_resume_inputs(state)
             if state.current_status != TaskStatus.WAITING_BATCH:
                 raise CoordinationError(
                     "BATCH_INTENT_NOT_READY", state.current_status.value
                 )
+
+        if len(approval_modes) != 1:
+            raise CoordinationError(
+                "BATCH_SIGNATURE_MODE_MISMATCH",
+                "signed and unsigned approvals cannot share a batch",
+            )
+        settings = load_settings()
+        if (
+            settings.approval_signature_mode == SignatureMode.EIP712_V1.value
+            and approval_modes != {SignatureMode.EIP712_V1}
+        ):
+            raise CoordinationError(
+                "BATCH_SIGNATURE_REQUIRED", "demo-signed requires two signed approvals"
+            )
 
         unsettled = await load_unsettled_intents()
         intents = [
@@ -317,6 +339,34 @@ async def coordination_view(batch_id: str) -> dict[str, Any]:
                 if approval else None
             ),
             "approval_digest": approval.approval_digest if approval else None,
+            "signature_mode": (
+                approval.signature_mode.value if approval else "DISABLED"
+            ),
+            "intent_commitment": (
+                approval.intent_commitment if approval else None
+            ),
+            "expected_signer_address": (
+                approval.expected_signer_address if approval else None
+            ),
+            "expected_key_version": (
+                approval.expected_key_version if approval else None
+            ),
+            "verified_signer_address": (
+                approval.verified_signer_address if approval else None
+            ),
+            "signature_status": (
+                "VERIFIED" if approval and approval.signature_verified_at else
+                "REQUIRED" if approval and approval.signature_mode == SignatureMode.EIP712_V1 else
+                "DISABLED"
+            ),
+            "nonce_status": (
+                "CONSUMED" if approval and approval.nonce_consumed_at else
+                "AVAILABLE" if approval and approval.authorization_nonce else
+                "DISABLED"
+            ),
+            "authorization_nonce_short": (
+                approval.authorization_nonce[:14] if approval and approval.authorization_nonce else None
+            ),
             "proof_status": row.verification_result if row else "NOT_SUBMITTED",
             "proof_provider": row.provider if row else None,
             "intent_id": row.order_id if row else (

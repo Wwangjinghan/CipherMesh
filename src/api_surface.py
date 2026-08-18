@@ -129,6 +129,43 @@ async def task_detail(
             "quantity": str(approval.quantity),
             "limit_price": str(approval.limit_price),
             "binding_schema_version": approval.binding_schema_version,
+            "signature_mode": approval.signature_mode.value,
+            "canonical_intent_version": approval.canonical_intent_version,
+            "intent_commitment_scheme": approval.intent_commitment_scheme,
+            "intent_commitment": approval.intent_commitment,
+            "expected_signer_address": approval.expected_signer_address,
+            "expected_key_version": approval.expected_key_version,
+            "authorization_nonce_short": (
+                approval.authorization_nonce[:14]
+                if approval.authorization_nonce else None
+            ),
+            "signature_deadline": approval.signature_deadline,
+            "signature_status": (
+                "VERIFIED" if approval.signature_verified_at else
+                "REQUIRED" if approval.signature_mode.value == "EIP712_V1" else
+                "DISABLED"
+            ),
+            "verified_signer_address": approval.verified_signer_address,
+            "nonce_status": (
+                "CONSUMED" if approval.nonce_consumed_at else
+                "AVAILABLE" if approval.authorization_nonce else
+                "DISABLED"
+            ),
+            "signature_domain": (
+                {
+                    key: value for key, value in
+                    json.loads(approval.signature_domain or "{}").items()
+                    if key in {
+                        "name", "version", "chainId", "environment",
+                        "deploymentId", "deploymentDomain",
+                    }
+                }
+                if approval.signature_domain else None
+            ),
+            "signer_disclosure": (
+                "LOCAL DEMO SIGNER — NO PRODUCTION KEY CUSTODY"
+                if approval.signature_mode.value == "EIP712_V1" else None
+            ),
             "side_effect_boundary": "backend enforced",
         }
     except Exception:

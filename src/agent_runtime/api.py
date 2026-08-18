@@ -7,6 +7,7 @@ from src.agent_protocol.errors import ProtocolError
 from src.agent_protocol.tasks import MAX_DETERMINISTIC_SEED
 from src.auth import require_operator
 from src.layer2_cow.db import init_db
+from src.crypto_governance.signatures import ApprovalSignatureEnvelope
 
 from .models import ApprovalDecision, ApprovalStatus
 from .runtime import DynamicAgentRuntime
@@ -62,17 +63,19 @@ class ResolveApprovalRequest(BaseModel):
     expected_version: int = Field(ge=1)
     decision: ApprovalStatus
     reason_code: str = "OPERATOR_DECISION"
+    signature_envelope: ApprovalSignatureEnvelope | None = None
 
 
 def _http_error(exc: ProtocolError) -> HTTPException:
     if exc.code in {
         "APPROVAL_CONFLICT", "APPROVAL_VERSION_CONFLICT",
-        "APPROVAL_EXPIRED", "TASK_ALREADY_TERMINAL",
+        "APPROVAL_EXPIRED", "TASK_ALREADY_TERMINAL", "NONCE_ALREADY_USED",
     }:
         status = 409
     elif exc.code in {
         "OPERATOR_FORBIDDEN", "OPERATOR_UNAUTHENTICATED",
         "APPROVAL_PRINCIPAL_MISMATCH",
+        "SIGNER_MISMATCH", "KEY_REVOKED",
     }:
         status = 403
     elif exc.code in {"TASK_NOT_FOUND", "APPROVAL_NOT_FOUND"}:
@@ -138,6 +141,19 @@ async def get_agent_approval(
         raise _http_error(exc) from exc
 
 
+@router.get("/approvals/{approval_request_id}/signing-package")
+async def get_approval_signing_package(
+    approval_request_id: str,
+    operator: str = Depends(require_operator),
+):
+    try:
+        return await runtime.store.approval_signing_package(
+            approval_request_id, operator, runtime.operator_authorizer
+        )
+    except ProtocolError as exc:
+        raise _http_error(exc) from exc
+
+
 @router.post("/{task_id}/approval")
 async def resolve_agent_approval(
     task_id: str,
@@ -145,13 +161,22 @@ async def resolve_agent_approval(
     operator: str = Depends(require_operator),
 ):
     try:
-        return await runtime.approve(
+        before = await runtime.store.get_approval(task_id)
+        was_resolved = (
+            before.status == decision.decision
+            and before.resolved_by == operator
+        )
+        state = await runtime.approve(
             task_id,
             ApprovalDecision(
                 **decision.model_dump(),
                 operator_id=operator,
             ),
         )
+        return {
+            **state.model_dump(mode="json"),
+            "idempotent_replay": was_resolved,
+        }
     except ProtocolError as exc:
         raise _http_error(exc) from exc
 

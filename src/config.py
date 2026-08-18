@@ -25,6 +25,19 @@ PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "simulated_funds_only": True,
         "enable_noise_orders": False,
         "operator_auth_mode": "demo",
+        "approval_signature_mode": "DISABLED",
+    },
+    "demo-signed": {
+        "app_env": "development",
+        "database_url": "sqlite+aiosqlite:///.runtime/ciphermesh-signed-demo.db",
+        "research_mode": "offline",
+        "proof_provider": "fixture",
+        "execution_router": "mock",
+        "simulated_funds_only": True,
+        "enable_noise_orders": False,
+        "operator_auth_mode": "demo",
+        "approval_signature_mode": "EIP712_V1",
+        "signature_environment": "demo-signed",
     },
     "demo-real-zk": {
         "app_env": "development",
@@ -35,6 +48,7 @@ PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "simulated_funds_only": True,
         "enable_noise_orders": False,
         "operator_auth_mode": "demo",
+        "approval_signature_mode": "DISABLED",
         "zk_work_dir": ".runtime/zk-artifacts/ezkl-bb-v1/bollinger-band-v1",
         "ezkl_repo_path": ".runtime/ezkl-repo",
         "ezkl_artifact_root": ".runtime/zk-artifacts",
@@ -49,6 +63,7 @@ PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "simulated_funds_only": True,
         "enable_noise_orders": False,
         "operator_auth_mode": "demo",
+        "approval_signature_mode": "DISABLED",
     },
     "production-guarded": {
         "app_env": "production",
@@ -58,6 +73,7 @@ PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "simulated_funds_only": True,
         "enable_noise_orders": False,
         "operator_auth_mode": "token",
+        "approval_signature_mode": "DISABLED",
     },
 }
 
@@ -95,6 +111,11 @@ ENV_FIELDS = {
     "APPROVAL_TTL_SECONDS": "approval_ttl_seconds",
     "APPROVAL_TEST_OPERATORS": "approval_test_operators",
     "APPROVAL_OPERATOR_IDS": "approval_operator_ids",
+    "APPROVAL_SIGNATURE_MODE": "approval_signature_mode",
+    "SIGNATURE_PROJECT_ID": "signature_project_id",
+    "SIGNATURE_DEPLOYMENT_ID": "signature_deployment_id",
+    "SIGNATURE_ENVIRONMENT": "signature_environment",
+    "EIP712_CHAIN_ID": "eip712_chain_id",
 }
 
 
@@ -154,6 +175,11 @@ class Settings(BaseModel):
         ]
     )
     approval_operator_ids: list[str] = Field(default_factory=list)
+    approval_signature_mode: str = "DISABLED"
+    signature_project_id: str = "ciphermesh"
+    signature_deployment_id: str = "local-demo"
+    signature_environment: str = "development"
+    eip712_chain_id: int = Field(default=31337, ge=0)
 
     @field_validator(
         "app_env", "log_level", "research_mode", "proof_provider",
@@ -162,6 +188,11 @@ class Settings(BaseModel):
     @classmethod
     def normalize_enum_like(cls, value: str) -> str:
         return value.strip().lower()
+
+    @field_validator("approval_signature_mode")
+    @classmethod
+    def normalize_signature_mode(cls, value: str) -> str:
+        return value.strip().upper()
 
     @field_validator(
         "cors_allowed_origins", "approval_test_operators",
@@ -187,6 +218,12 @@ class Settings(BaseModel):
             raise ValueError("the current MVP forbids real execution routers")
         if not self.simulated_funds_only:
             raise ValueError("the current MVP requires SIMULATED_FUNDS_ONLY=true")
+        if self.approval_signature_mode not in {"DISABLED", "EIP712_V1"}:
+            raise ValueError("APPROVAL_SIGNATURE_MODE must be DISABLED or EIP712_V1")
+        if self.profile == "demo-signed" and self.approval_signature_mode != "EIP712_V1":
+            raise ValueError("demo-signed requires EIP712_V1 approvals")
+        if self.profile != "demo-signed" and self.approval_signature_mode != "DISABLED":
+            raise ValueError("signed approval is opt-in through demo-signed only")
         if self.app_env == "production" and self.enable_noise_orders:
             raise ValueError("production-guarded forbids noise orders")
         if "*" in self.cors_allowed_origins and self.cors_allow_credentials:
@@ -231,12 +268,15 @@ class Settings(BaseModel):
             "simulated_funds_only": self.simulated_funds_only,
             "noise_orders": self.enable_noise_orders,
             "operator_auth_mode": self.operator_auth_mode,
+            "approval_signature_mode": self.approval_signature_mode,
+            "signature_environment": self.signature_environment,
             "api": {"host": self.api_host, "port": self.api_port},
         }
 
     def apply_compatibility_environment(self) -> None:
         """Populate legacy names without replacing values already supplied."""
         values = {
+            "CIPHERMESH_PROFILE": self.profile,
             "APP_ENV": self.app_env,
             "LOG_LEVEL": self.log_level.upper(),
             "DATABASE_URL": self.database_url,
@@ -264,6 +304,11 @@ class Settings(BaseModel):
             "APPROVAL_TTL_SECONDS": str(self.approval_ttl_seconds),
             "APPROVAL_TEST_OPERATORS": ",".join(self.approval_test_operators),
             "APPROVAL_OPERATOR_IDS": ",".join(self.approval_operator_ids),
+            "APPROVAL_SIGNATURE_MODE": self.approval_signature_mode,
+            "SIGNATURE_PROJECT_ID": self.signature_project_id,
+            "SIGNATURE_DEPLOYMENT_ID": self.signature_deployment_id,
+            "SIGNATURE_ENVIRONMENT": self.signature_environment,
+            "EIP712_CHAIN_ID": str(self.eip712_chain_id),
         }
         if self.llm_base_url:
             values["LLM_BASE_URL"] = self.llm_base_url

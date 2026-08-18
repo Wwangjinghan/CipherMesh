@@ -133,6 +133,26 @@ export type TaskDetailData = {
     approval_digest_short: string;
     created_at: string;
     expires_at: string;
+    signature_mode: "DISABLED" | "EIP712_V1";
+    canonical_intent_version: string | null;
+    intent_commitment_scheme: string | null;
+    intent_commitment: string | null;
+    expected_signer_address: string | null;
+    expected_key_version: number | null;
+    authorization_nonce_short: string | null;
+    signature_deadline: string | null;
+    signature_status: "DISABLED" | "REQUIRED" | "VERIFIED";
+    verified_signer_address: string | null;
+    nonce_status: "DISABLED" | "AVAILABLE" | "CONSUMED";
+    signature_domain: null | {
+      name: string;
+      version: string;
+      chainId: number;
+      environment: string;
+      deploymentId: string;
+      deploymentDomain: string;
+    };
+    signer_disclosure: string | null;
   };
   artifact_summaries: Record<string, Record<string, any>>;
   constraint: null | {
@@ -168,6 +188,14 @@ export type CoordinationIntent = {
   approval_request_id: string;
   approval_expiry: string;
   approval_digest: string;
+  signature_mode: "DISABLED" | "EIP712_V1";
+  intent_commitment: string | null;
+  expected_signer_address: string | null;
+  expected_key_version: number | null;
+  verified_signer_address: string | null;
+  signature_status: "DISABLED" | "REQUIRED" | "VERIFIED";
+  nonce_status: "DISABLED" | "AVAILABLE" | "CONSUMED";
+  authorization_nonce_short: string | null;
   proof_status: string;
   proof_provider: string | null;
   intent_id: string;
