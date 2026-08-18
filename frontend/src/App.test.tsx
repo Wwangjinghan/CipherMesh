@@ -5,6 +5,7 @@ import {
   approvalTiming,
   formatExpiry,
   formatQuantity,
+  formatRatioAsPercent,
   orderedEvents,
   routeFromPath,
   sanitiseForDisplay,
@@ -416,6 +417,67 @@ describe("CipherMesh console", () => {
     expect(screen.getByText("AUTHORIZED NONCE CONSUMED")).toBeInTheDocument();
   });
 
+  it("shows an expired APPROVED request as finalized history, not a blocking pending request", async () => {
+    const approved = {
+      ...detail,
+      approval: {
+        ...detail.approval,
+        status: "APPROVED",
+        expires_at: "2000-01-01T00:00:00Z",
+        signature_mode: "EIP712_V1",
+        signature_status: "VERIFIED",
+        nonce_status: "CONSUMED",
+      },
+    };
+    window.history.replaceState({}, "", "/tasks/task-123/approval");
+    vi.stubGlobal("fetch", vi.fn(() => response(approved)));
+    render(<App />);
+    expect((await screen.findAllByText("APPROVED")).length).toBeGreaterThan(0);
+    const notice = screen.getByText(/Approval finalized\. The authorization window has now closed/);
+    expect(notice).toHaveClass("history-notice");
+    expect(notice).toHaveAttribute("role", "status");
+    expect(screen.getByText(/Any new execution must pass current backend revalidation/)).toBeInTheDocument();
+    expect(screen.queryByText(/Create a new task/)).not.toBeInTheDocument();
+    expect(screen.getByText("EIP-712 SIGNATURE VERIFIED")).toBeInTheDocument();
+    expect(screen.getByText("AUTHORIZED NONCE CONSUMED")).toBeInTheDocument();
+    expect(screen.getByText(/SIMULATED FUNDS · MOCK ROUTER · NOT PRIVATE MATCHING/)).toBeInTheDocument();
+    expect(screen.getByText("Sign with local CLI")).toBeDisabled();
+    expect(screen.getByText("Reject")).toBeDisabled();
+  });
+
+  it("shows an unexpired APPROVED request without an expiry warning", async () => {
+    const approved = {
+      ...detail,
+      approval: { ...detail.approval, status: "APPROVED" },
+    };
+    window.history.replaceState({}, "", "/tasks/task-123/approval");
+    vi.stubGlobal("fetch", vi.fn(() => response(approved)));
+    render(<App />);
+    expect((await screen.findAllByText("APPROVED")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Finalized")).toBeInTheDocument();
+    expect(screen.queryByText(/approval request has expired/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/authorization window has now closed/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["2000-01-01T00:00:00Z", "Authorization window closed"],
+    ["2099-01-01T00:00:00Z", "Finalized"],
+  ])("shows a REJECTED request as an audit record for expiry %s", async (expiresAt, remaining) => {
+    const rejected = {
+      ...detail,
+      approval: { ...detail.approval, status: "REJECTED", expires_at: expiresAt },
+    };
+    window.history.replaceState({}, "", "/tasks/task-123/approval");
+    vi.stubGlobal("fetch", vi.fn(() => response(rejected)));
+    render(<App />);
+    expect(await screen.findByText("REJECTED")).toBeInTheDocument();
+    expect(screen.getByText(remaining)).toBeInTheDocument();
+    expect(screen.getByText(/rejected and is retained as an audit record/)).toBeInTheDocument();
+    expect(screen.queryByText(/Create a new task/)).not.toBeInTheDocument();
+    expect(screen.getByText("Approve exact plan")).toBeDisabled();
+    expect(screen.getByText("Reject")).toBeDisabled();
+  });
+
   it("shows an unexpired backend PENDING approval with a countdown", async () => {
     window.history.replaceState({}, "", "/tasks/task-123/approval");
     vi.stubGlobal("fetch", vi.fn(() => response(detail)));
@@ -449,6 +511,7 @@ describe("CipherMesh console", () => {
     expect(screen.getByText("EXPIRED")).toBeInTheDocument();
     expect(screen.getByText("Expired")).toBeInTheDocument();
     expect(screen.getByText(/This approval request has expired/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveClass("expiry-notice");
     expect(screen.getByText("Approve exact plan")).toBeDisabled();
     expect(screen.getByText("Reject")).toBeDisabled();
   });
@@ -613,6 +676,32 @@ describe("CipherMesh console", () => {
     expect(screen.getAllByText("1").length).toBeGreaterThan(0);
     expect(screen.getAllByText("20 BUY").length).toBeGreaterThan(0);
     expect(screen.getByText("COMPLETED")).toBeInTheDocument();
+  });
+
+  it("formats the external flow reduction without exposing backend decimal noise", async () => {
+    expect(formatRatioAsPercent(0)).toBe("0.0%");
+    expect(formatRatioAsPercent("0.5")).toBe("50.0%");
+    expect(formatRatioAsPercent("0.888888888888888888")).toBe("88.9%");
+    expect(formatRatioAsPercent(1)).toBe("100.0%");
+    for (const invalid of [null, undefined, "", "invalid", true, "0x1", "1e-1", -0.1, 1.0001, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(formatRatioAsPercent(invalid)).toBe("—");
+    }
+
+    const precise = {
+      ...coordination,
+      net_exposure: {
+        ...coordination.net_exposure,
+        netting_reduction_ratio: "0.888888888888888888",
+      },
+    };
+    window.history.replaceState({}, "", "/netting/batch-123456789");
+    vi.stubGlobal("fetch", vi.fn(() => response(precise)));
+    render(<App />);
+    const ratio = await screen.findByText("88.9%");
+    expect(screen.getByText("External flow reduction")).toBeInTheDocument();
+    expect(ratio).toHaveAttribute("title", "Backend ratio: 0.888888888888888888");
+    expect(screen.queryByText("0.888888888888888888")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/NaN|Infinity/);
   });
 
   it("sends each decision as the resource-bound approver", async () => {

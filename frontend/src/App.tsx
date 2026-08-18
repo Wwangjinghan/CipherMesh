@@ -347,6 +347,16 @@ export function formatQuantity(value: unknown, symbol: string) {
   };
 }
 
+export function formatRatioAsPercent(value: unknown): string {
+  if (value === null || value === undefined) return "—";
+  if (typeof value !== "string" && typeof value !== "number") return "—";
+  const source = typeof value === "string" ? value.trim() : String(value);
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(source)) return "—";
+  const numeric = Number(source);
+  if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1) return "—";
+  return `${(numeric * 100).toFixed(1)}%`;
+}
+
 function useApprovalClock(expiresAt: string | undefined) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -387,10 +397,15 @@ function Approval({ taskId }: { taskId: string }) {
   const approval = state.data?.approval;
   const intent = state.data?.artifact_summaries["intent.proposed"];
   const timing = useApprovalClock(approval?.expires_at);
-  const expired = !approval || approval.status === "EXPIRED" || timing.expired;
-  const displayStatus = approval?.status === "PENDING" && expired
+  const pendingExpired = approval?.status === "EXPIRED"
+    || (approval?.status === "PENDING" && timing.expired);
+  const approvedWindowClosed = approval?.status === "APPROVED" && timing.expired;
+  const displayStatus = approval?.status === "PENDING" && pendingExpired
     ? "EXPIRED"
     : approval?.status;
+  const remaining = approval?.status === "PENDING"
+    ? (pendingExpired ? "Expired" : `Expires in ${timing.remaining}`)
+    : timing.expired ? "Authorization window closed" : "Finalized";
   const quantity = formatQuantity(
     intent?.quantity,
     String(intent?.symbol || state.data?.task.symbol || ""),
@@ -408,7 +423,7 @@ function Approval({ taskId }: { taskId: string }) {
         <KeyValue label="Symbol" value={String(intent?.symbol || state.data.task.symbol)} /><KeyValue label="Max slippage" value={`${intent?.max_slippage_bps || "—"} bps`} />
         <KeyValue label="Signal" value={state.data.task.signal || "—"} /><KeyValue label="Risk" value={state.data.task.risk_decision || "—"} />
         <KeyValue label="Constraint" value={state.data.constraint?.constraint_digest_short || "—"} /><KeyValue label="Expiry" value={formatExpiry(approval.expires_at)} />
-        <KeyValue label="Remaining" value={expired ? "Expired" : `Expires in ${timing.remaining}`} />
+        <KeyValue label="Remaining" value={remaining} />
         <KeyValue label="Signature mode" value={approval.signature_mode} />
         {signed && <>
           <KeyValue label="Commitment version" value={`Canonical Intent v${approval.canonical_intent_version || "?"}`} />
@@ -424,11 +439,13 @@ function Approval({ taskId }: { taskId: string }) {
         </>}
       </div>
       {signed && approval.signature_status === "VERIFIED" && <div className="crypto-verification"><strong>INTENT COMMITTED</strong><strong>EIP-712 SIGNATURE VERIFIED</strong><strong>AUTHORIZED NONCE CONSUMED</strong></div>}
-      {signed && approval.signature_status !== "VERIFIED" && <p className="expiry-notice">This request requires the isolated LOCAL DEMO SIGNER CLI. The browser does not hold or use a private key.</p>}
-      {expired && <p className="expiry-notice">This approval request has expired. Create a new task or request a new approval.</p>}
+      {signed && approval.signature_status !== "VERIFIED" && <p className="signer-notice" role="status">This request requires the isolated LOCAL DEMO SIGNER CLI. The browser does not hold or use a private key.</p>}
+      {pendingExpired && <p className="expiry-notice" role="alert">This approval request has expired. Create a new task or request a new approval.</p>}
+      {approvedWindowClosed && <p className="history-notice" role="status">Approval finalized. The authorization window has now closed.<br />Any new execution must pass current backend revalidation.</p>}
+      {approval.status === "REJECTED" && <p className="history-notice" role="status">This approval was rejected and is retained as an audit record.</p>}
       {message && <p className="form-error">{message}</p>}
-      <div className="approval-actions"><button className="danger" disabled={signed || expired || approval.status !== "PENDING"} onClick={() => void resolve("REJECTED")}>Reject</button>
-      <button disabled={signed || expired || approval.status !== "PENDING"} onClick={() => void resolve("APPROVED")}>{signed ? "Sign with local CLI" : "Approve exact plan"}</button></div>
+      <div className="approval-actions"><button className="danger" disabled={signed || pendingExpired || approval.status !== "PENDING"} onClick={() => void resolve("REJECTED")}>Reject</button>
+      <button disabled={signed || pendingExpired || approval.status !== "PENDING"} onClick={() => void resolve("APPROVED")}>{signed ? "Sign with local CLI" : "Approve exact plan"}</button></div>
     </div> : <div className="panel muted">No pending approval for this task.</div>}</StateView>
   </main>;
 }
@@ -554,6 +571,7 @@ function Netting({ batchId }: { batchId?: string }) {
   </main>;
   const data = state.data;
   const net = data?.net_exposure;
+  const nettingReduction = formatRatioAsPercent(net?.netting_reduction_ratio);
   return <main><header className="page-header"><div><p className="eyebrow">SHARED CORRELATION {batchId.slice(0, 12)}</p><h1>Batch & netting</h1></div>
     {data?.status === "READY_TO_SETTLE" && <button disabled={busy} onClick={() => void settle()}>Run shared batch</button>}</header>
     <div className="simulation-banner">SIMULATION ONLY · BACKEND-AUTHORITATIVE DECIMAL RESULTS · MOCK ROUTER</div>
@@ -565,7 +583,7 @@ function Netting({ batchId }: { batchId?: string }) {
         {data.internal_match ? <div className="mode-grid"><Metric label="Matched" value={`${data.internal_match.matched_quantity} BTC`} /><Metric label="Buyer / seller" value={`${data.internal_match.buyer} / ${data.internal_match.seller}`} /><Metric label="Match price" value={`${data.internal_match.match_price} USDT`} /><Metric label="Rule" value={data.internal_match.pricing_source} /></div> : <p className="muted">No internal match has been created.</p>}
       </section>
       <section className="panel"><SectionTitle title="Net exposure" note="Exact values supplied by backend" />
-        {net ? <div className="net-grid"><KeyValue label="Gross buy" value={net.gross_buy} /><KeyValue label="Gross sell" value={net.gross_sell} /><KeyValue label="Internal match" value={net.internal_matched_quantity} /><KeyValue label="Residual buy" value={net.residual_buy} /><KeyValue label="Residual sell" value={net.residual_sell} /><KeyValue label="External execution" value={`${net.external_execution_quantity} ${net.net_side || ""}`} /><KeyValue label="External quantity avoided" value={net.externally_avoided_quantity} /><KeyValue label="Netting reduction ratio" value={net.netting_reduction_ratio} /></div> : <p className="muted">Available after shared settlement.</p>}
+        {net ? <div className="net-grid"><KeyValue label="Gross buy" value={net.gross_buy} /><KeyValue label="Gross sell" value={net.gross_sell} /><KeyValue label="Internal match" value={net.internal_matched_quantity} /><KeyValue label="Residual buy" value={net.residual_buy} /><KeyValue label="Residual sell" value={net.residual_sell} /><KeyValue label="External execution" value={`${net.external_execution_quantity} ${net.net_side || ""}`} /><KeyValue label="External quantity avoided" value={net.externally_avoided_quantity} /><div className="netting-highlight"><KeyValue label="External flow reduction" value={nettingReduction} title={nettingReduction === "—" ? undefined : `Backend ratio: ${net.netting_reduction_ratio}`} /></div></div> : <p className="muted">Available after shared settlement.</p>}
       </section>
       <section className="grid two"><div className="panel"><SectionTitle title="Residual execution" note="Mock Router only" />{data.execution_jobs.length ? data.execution_jobs.map((job) => <div key={job.execution_job_id}><KeyValue label="Job" value={job.execution_job_id.slice(0, 14)} title={job.execution_job_id} /><KeyValue label="Residual" value={`${job.quantity} ${job.side}`} /><KeyValue label="Status" value={job.status} /></div>) : <p className="muted">No external execution job.</p>}</div>
         <div className="panel"><SectionTitle title="End-to-end audit" note={`${data.audit_events.length} correlated events`} /><div className="timeline compact-timeline">{orderedEvents(data.audit_events).slice(-12).map((event) => <div className="event" key={`${event.task_id}-${event.sequence}`}><span>{event.sequence}</span><div><strong>{event.event_type}</strong><small>{event.reason_code || event.task_id?.slice(0, 10)}</small></div></div>)}</div></div></section>

@@ -275,3 +275,31 @@ npm audit
 - 演示与测试使用隔离数据库、Fixture/真实 EZKL 明确模式、Mock Router 和模拟资金。
 - 当前 EZKL 电路输入/输出为 public；Poseidon v2 Witness commitment 是应用层绑定，不是电路内 Poseidon 约束。
 - production-guarded 仍是受限配置边界，不等同于生产部署认证。
+
+## InnovateX judge-facing UI polish acceptance
+
+```text
+Status: UI_POLISH_VERIFIED
+Evidence source: User-supplied real-browser acceptance evidence
+```
+
+The Netting page now presents the backend-authoritative reduction ratio as
+`External flow reduction: 88.9%` instead of using the repeating Decimal as its
+primary value. Finalized `APPROVED` approvals whose authorization window has
+closed retain their `VERIFIED` / `CONSUMED` evidence and use a neutral history
+notice; the red blocking expiry notice remains limited to expired `PENDING`
+requests.
+
+The user refreshed the accepted pages and reported no red CipherMesh Console
+errors, HTTP 404/500 errors, or request loops. Yellow `MaxListenersExceededWarning`
+and `ObjectMultiplex` messages came from the Edge extension `contentscript.js`;
+they are recorded as non-blocking third-party extension warnings, not as issues
+fixed by CipherMesh.
+
+Final automated verification: 420 backend tests collected; 419 non-EZKL tests,
+40 crypto-governance tests, 13 InnovateX P0 tests, 1 real-EZKL test, and 43
+frontend tests passed. Frontend lint, typecheck and production build, Python
+compileall, and `git diff --check` also passed. This UI-only change does not
+alter backend, cryptographic, database, settlement, authorization, or P1-B
+behavior. `External flow reduction` refers only to reduced externally routed
+gross quantity for the demonstrated batch.
