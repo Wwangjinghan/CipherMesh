@@ -251,6 +251,158 @@ export type PrivacyDisclosure = {
   implementation_boundary: Record<string, string>;
 };
 
+export type AllocationMode = "PRICE_ONLY" | "GOVERNED";
+export type FillPolicy = "PARTIAL_OK" | "ALL_OR_NONE";
+export type ExternalCondition =
+  | "FEASIBLE"
+  | "PRICE_LIMIT_BREACH"
+  | "STALE_ORACLE"
+  | "EXCESSIVE_DRIFT";
+
+export type StrategicArenaRequest = {
+  deterministic_seed: 17;
+  allocation_mode: AllocationMode;
+  fill_policy: FillPolicy;
+  external_condition: ExternalCondition;
+};
+
+export type ArenaAuthorityCard = {
+  role: "BUYER" | "SELLER";
+  principal_id: string;
+  agent_id: string;
+  side: "BUY" | "SELL";
+  quantity: string;
+  limit_price: string;
+  reliability: string;
+  failure_cost_per_unit: string;
+  min_fill_quantity: string;
+  max_external_quantity: string;
+  fill_policy: string;
+  mandate_signature_verified: boolean;
+  intent_signature_verified: boolean;
+  mandate_signer: string;
+  intent_signer: string;
+  mandate_digest: string;
+  intent_envelope_digest: string;
+  proposal_commitment: string;
+  proposal_nonce: string;
+  round_nonce: string;
+  oracle_id: string;
+  max_oracle_age_seconds: number;
+  max_oracle_drift_bps: number;
+  mandate_expires_at: number;
+};
+
+export type ArenaAllocationSummary = {
+  mode: AllocationMode;
+  mechanism: string;
+  selected_seller: string;
+  selected_seller_proposal_id: string;
+  decision_reason: string;
+  internal_match: string;
+  residual_buy: string;
+  external_quantity_avoided: string;
+  external_flow_reduction: string;
+  gross_declared_surplus: string;
+  expected_failure_cost: string;
+  risk_adjusted_surplus: string;
+  result_digest: string;
+};
+
+export type StrategicArenaData = {
+  scenario: "finalist";
+  deterministic_seed: 17;
+  round_id: string;
+  tags: {
+    simulation_only: true;
+    fixture_keys_only: true;
+    no_real_funds: true;
+    no_real_router: true;
+    no_real_settlement: true;
+  };
+  buyer: ArenaAuthorityCard;
+  sellers: ArenaAuthorityCard[];
+  comparison: {
+    price_only: ArenaAllocationSummary;
+    governed: ArenaAllocationSummary;
+    active_mode: AllocationMode;
+    explanation: string;
+  };
+  oracle: {
+    oracle_id: string;
+    coordination_epoch: number;
+    coordination_price: string;
+    coordination_digest: string;
+    execution_epoch: number;
+    execution_price: string;
+    execution_digest: string;
+    fresh: boolean;
+    drift_valid: boolean;
+    validation_error: string | null;
+  };
+  conditional: {
+    condition: ExternalCondition;
+    fill_policy: FillPolicy;
+    state: string;
+    accepted: boolean;
+    failure_code: string | null;
+    authoritative_error: string | null;
+    plan_id: string;
+    plan_digest: string | null;
+    internal_quantity: string;
+    residual_quantity: string;
+    legs: Array<{
+      leg_type: string;
+      side: string;
+      quantity: string;
+      price: string;
+      price_limit: string;
+      feasible: boolean;
+    }>;
+    settlement_performed: false;
+  };
+  flow: Array<{ sequence: number; label: string; status: string; detail: string }>;
+  ledger: Array<{
+    mandate_id: string;
+    principal_id: string;
+    total_authorized: string;
+    before_available: string;
+    before_reserved: string;
+    before_allocated: string;
+    before_consumed: string;
+    after_available: string;
+    after_reserved: string;
+    after_allocated: string;
+    after_consumed: string;
+    version: number;
+    invariant_holds: boolean;
+  }>;
+  audit: {
+    round_id: string;
+    allocation_input_digest: string;
+    price_only_result_digest: string;
+    governed_result_digest: string;
+    plan_digest: string | null;
+    oracle_coordination_digest: string;
+    oracle_execution_digest: string;
+    participants: Array<{
+      principal_id: string;
+      mandate_id: string;
+      proposal_id: string;
+      mandate_digest: string;
+      intent_envelope_digest: string;
+      proposal_commitment: string;
+      mandate_signer: string;
+      intent_signer: string;
+      proposal_nonce: string;
+      round_nonce: string;
+    }>;
+    resource_versions: Record<string, number>;
+    reason_codes: string[];
+    disclosures: string[];
+  };
+};
+
 export const api = {
   overview: () => request<OverviewData>("/api/overview"),
   createTask: (body: Record<string, unknown>) =>
@@ -292,6 +444,11 @@ export const api = {
     ),
   privacyDisclosure: () =>
     request<PrivacyDisclosure>("/api/privacy/disclosure"),
+  strategicArena: (body: StrategicArenaRequest) =>
+    request<StrategicArenaData>("/api/strategic/arena", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   evaluation: () =>
     request<OverviewData["evaluation"]>("/api/evaluation"),
   zk: () =>

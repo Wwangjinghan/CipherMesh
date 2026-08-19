@@ -72,6 +72,7 @@ from .models import Batch, InboundOrder, Intent, NetExposure, Settlement
 from ..layer3_stealth.worker import ExecutionWorker, validate_execution_environment
 from ..agent_runtime.api import router as agent_runtime_router
 from ..coordination import router as coordination_router
+from ..strategic_arena_api import router as strategic_arena_router
 
 logger = logging.getLogger(__name__)
 
@@ -289,6 +290,7 @@ app = FastAPI(
 app.include_router(agent_runtime_router)
 app.include_router(operator_console_router)
 app.include_router(coordination_router)
+app.include_router(strategic_arena_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.cors_allowed_origins,

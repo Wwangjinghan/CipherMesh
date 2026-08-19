@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, api, type CoordinationIntent, type CoordinationView } from "./api";
 import { useLoad, useTaskPolling } from "./hooks";
+import { StrategicArena } from "./StrategicArena";
 
 type Route =
   | { page: "overview" }
@@ -8,6 +9,7 @@ type Route =
   | { page: "evaluation" }
   | { page: "zk" }
   | { page: "netting"; batchId?: string }
+  | { page: "strategic" }
   | { page: "privacy" }
   | { page: "task"; taskId: string }
   | { page: "approval"; taskId: string };
@@ -19,6 +21,7 @@ function routeFromPath(pathname: string): Route {
   }
   if (parts[0] === "tasks" && parts[1]) return { page: "task", taskId: parts[1] };
   if (parts[0] === "netting") return { page: "netting", batchId: parts[1] };
+  if (parts[0] === "strategic") return { page: "strategic" };
   if (parts[0] === "privacy") return { page: "privacy" };
   if (parts[0] === "create") return { page: "create" };
   if (parts[0] === "evaluation") return { page: "evaluation" };
@@ -607,6 +610,7 @@ const NAV = [
   ["/", "Overview", "⌂"],
   ["/create", "Create task", "+"],
   ["/netting", "Netting demo", "⇄"],
+  ["/strategic", "Strategic arena", "◎"],
   ["/privacy", "Privacy", "◫"],
   ["/evaluation", "Evaluation", "≋"],
   ["/zk", "ZK boundary", "◇"],
@@ -651,6 +655,7 @@ export function App() {
     {route.page === "overview" && <Overview />}{route.page === "create" && <CreateTask />}
     {route.page === "task" && <TaskDetail taskId={route.taskId} />}{route.page === "approval" && <Approval taskId={route.taskId} />}
     {route.page === "netting" && <Netting batchId={route.batchId} />}{route.page === "privacy" && <PrivacyDisclosure />}
+    {route.page === "strategic" && <StrategicArena />}
     {route.page === "evaluation" && <Evaluation />}{route.page === "zk" && <ZKProof />}
   </div></div>;
 }

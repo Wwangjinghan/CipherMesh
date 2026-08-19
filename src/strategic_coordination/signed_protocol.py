@@ -34,6 +34,7 @@ INTENT_EIP712_VERSION = "1"
 INTENT_EIP712_PRIMARY_TYPE = "CipherMeshAgentIntentV1"
 _DECIMAL_SCALE = Decimal("100000000")
 _AUTHORITY_DIGEST_PREFIX = b"CIPHERMESH::SIGNED_MANDATE_AUTHORITY::V1\x00"
+_INTENT_ENVELOPE_DIGEST_PREFIX = b"CIPHERMESH::SIGNED_INTENT_ENVELOPE::V1\x00"
 
 
 def _address(value: str, *, field: str) -> str:
@@ -381,6 +382,30 @@ def build_intent_typed_data(
         "domain": domain.eip712_dict(),
         "message": intent_eip712_message(intent),
     }
+
+
+def intent_envelope_digest(
+    intent: IntentEnvelopeV1,
+    domain: IntentEIP712Domain,
+) -> str:
+    """Return a deterministic display/audit digest for the signed intent payload.
+
+    This digest is not a nonce and grants no authority. The EIP-712 signature
+    remains the authority proof; this value gives the arena a stable reference
+    without exposing fixture key material or duplicating message construction.
+    """
+    payload = {
+        "domain": domain.public_dict(),
+        "message": intent_eip712_message(intent),
+    }
+    canonical = canonical_json_bytes(payload)
+    return hex32(
+        keccak(
+            _INTENT_ENVELOPE_DIGEST_PREFIX
+            + len(canonical).to_bytes(8, "big")
+            + canonical
+        )
+    )
 
 
 def verify_signed_mandate(
