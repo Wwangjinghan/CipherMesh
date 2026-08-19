@@ -310,6 +310,77 @@ class InMemoryResourceLedger:
             self._deactivate(account, updated)
             return updated
 
+    def release_residual(
+        self, reservation_id: str, *, expected_version: int,
+    ) -> ResourceReservation:
+        """Release only the still-reserved residual beside a pending allocation."""
+        with self._lock:
+            account, reservation = self._reservation(reservation_id)
+            self._check_version(account, expected_version)
+            if (
+                reservation.state != ReservationState.ALLOCATED_PENDING_SETTLEMENT
+                or reservation.reserved_quantity <= ZERO
+            ):
+                raise InvalidLedgerTransition(
+                    "release_residual requires allocated and reserved quantities"
+                )
+            released = reservation.reserved_quantity
+            updated = self._updated_reservation(
+                reservation,
+                version=account.version + 1,
+                reserved_quantity=ZERO,
+                external_residual_pending=False,
+            )
+            account.available += released
+            self._commit_reservation(account, updated)
+            return updated
+
+    def abort_bundle(
+        self,
+        reservation_ids: tuple[str, ...],
+        *,
+        expected_versions: dict[str, int],
+    ) -> tuple[ResourceReservation, ...]:
+        """Atomically release an unconsumed reservation bundle in this process."""
+        if not reservation_ids or len(set(reservation_ids)) != len(reservation_ids):
+            raise InvalidLedgerTransition("bundle reservation IDs must be unique and non-empty")
+        with self._lock:
+            prepared: list[tuple[_Account, ResourceReservation, Decimal]] = []
+            for reservation_id in reservation_ids:
+                account, reservation = self._reservation(reservation_id)
+                try:
+                    expected = expected_versions[reservation.mandate_id]
+                except KeyError as exc:
+                    raise LedgerConflictError("missing expected version for bundle mandate") from exc
+                self._check_version(account, expected)
+                if reservation.state not in {
+                    ReservationState.RESERVED,
+                    ReservationState.ALLOCATED_PENDING_SETTLEMENT,
+                } or reservation.consumed_quantity != ZERO:
+                    raise InvalidLedgerTransition("bundle contains a non-releasable reservation")
+                live = reservation.reserved_quantity + reservation.allocated_quantity
+                if live <= ZERO:
+                    raise InvalidLedgerTransition("bundle reservation has no live quantity")
+                updated = self._updated_reservation(
+                    reservation,
+                    version=account.version + 1,
+                    reserved_quantity=ZERO,
+                    allocated_quantity=ZERO,
+                    state=ReservationState.RELEASED,
+                    external_residual_pending=False,
+                )
+                prepared.append((account, updated, live))
+
+            # All accounts, versions and transitions are validated before any write.
+            for account, updated, live in prepared:
+                account.available += live
+                account.reservations[updated.reservation_id] = updated
+                account.version = updated.updated_version
+                self._deactivate(account, updated)
+            for account, _, _ in prepared:
+                self._assert_invariant(account)
+            return tuple(updated for _, updated, _ in prepared)
+
     def expire(
         self, reservation_id: str, *, now: int, expected_version: int,
     ) -> ResourceReservation:
@@ -338,6 +409,10 @@ class InMemoryResourceLedger:
     def snapshot(self, mandate_id: str) -> LedgerSnapshot:
         with self._lock:
             return self._snapshot_unlocked(mandate_id)
+
+    def has_mandate(self, mandate_id: str) -> bool:
+        with self._lock:
+            return mandate_id in self._accounts
 
     def get_reservation(self, reservation_id: str) -> ResourceReservation:
         with self._lock:

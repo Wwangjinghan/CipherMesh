@@ -266,6 +266,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     strategic_safety.add_argument("--scenario", choices=["finalist"], default="finalist")
     strategic_safety.add_argument("--seed", type=int, default=17)
+    strategic_conditional = sub.add_parser(
+        "strategic-conditional-demo",
+        help="run the signed fixture conditional execution planning sandbox",
+    )
+    strategic_conditional.add_argument("--scenario", choices=["finalist"], default="finalist")
+    strategic_conditional.add_argument("--seed", type=int, default=17)
     bind = sub.add_parser("approval-key-bind", help="bind an approver to a public EVM address")
     bind.add_argument("--approver-id", required=True)
     bind.add_argument("--signer-address", required=True)
@@ -299,6 +305,11 @@ def main(argv: list[str] | None = None) -> int:
         from src.strategic_coordination import run_finalist_safety_demo
 
         _json(run_finalist_safety_demo(scenario=args.scenario, seed=args.seed))
+        return 0
+    if args.command == "strategic-conditional-demo":
+        from src.strategic_coordination import run_finalist_conditional_demo
+
+        _json(run_finalist_conditional_demo(scenario=args.scenario, seed=args.seed))
         return 0
     selected_profile = args.profile
     if args.command == "zk-demo" or (

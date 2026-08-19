@@ -52,7 +52,9 @@ class DelegationMandateV1(ClosedModel):
     limit_price: Decimal
     max_external_quantity: Decimal
     min_fill_quantity: Decimal
-    fill_policy: Literal["ALLOW_PARTIAL", "FILL_OR_KILL"]
+    fill_policy: Literal[
+        "ALLOW_PARTIAL", "FILL_OR_KILL", "PARTIAL_OK", "ALL_OR_NONE"
+    ]
     valid_from: int = Field(ge=0, le=2**63 - 1)
     expires_at: int = Field(ge=0, le=2**63 - 1)
     mandate_nonce: str = Field(min_length=1, max_length=128)

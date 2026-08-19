@@ -17,6 +17,7 @@ from .protocol import DelegationMandateV1, IntentReservationRequest, mandate_dig
 from .resource_ledger import InMemoryResourceLedger, ReservationState
 from .safety import allocate_governed_with_resource_safety
 from .safety_fixtures import run_finalist_safety_demo
+from .conditional_fixtures import run_finalist_conditional_demo
 
 __all__ = [
     "AgentProposal",
@@ -35,5 +36,6 @@ __all__ = [
     "finalist_scenario",
     "run_finalist_demo",
     "run_finalist_safety_demo",
+    "run_finalist_conditional_demo",
     "mandate_digest",
 ]
