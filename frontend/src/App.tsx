@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiError, api, type CoordinationIntent, type CoordinationView } from "./api";
+import { ApiError, api, type CoordinationIntent, type CoordinationView, type PrivacyDisclosure as PrivacyDisclosureData } from "./api";
 import { useLoad, useTaskPolling } from "./hooks";
 import { StrategicArena } from "./StrategicArena";
 
@@ -594,14 +594,151 @@ function Netting({ batchId }: { batchId?: string }) {
   </main>;
 }
 
+type PrivacyRow = PrivacyDisclosureData["rows"][number];
+
+const PRIVACY_GROUPS = [
+  { label: "Identity & strategy", fields: ["Agent identity", "Strategy rationale", "Full portfolio position", "Risk limit"] },
+  { label: "Intent terms", fields: ["Asset", "Side", "Quantity", "Price constraint"] },
+  { label: "Governance evidence", fields: ["Approval decision", "Proof receipt", "Audit metadata"] },
+  { label: "Coordination outcome", fields: ["Match result", "Net exposure", "Execution receipt"] },
+] as const;
+
+const PRIVACY_ROLE_LABELS: Record<string, string> = {
+  "Originating Agent": "Originator",
+  "Counterparty Agent": "Counterparty",
+  "Matcher/Coordinator": "Matcher",
+  "Human Approver": "Approver",
+  "Execution Adapter": "Execution",
+  Auditor: "Auditor",
+};
+
+const PRIVACY_LEGEND = ["Private", "Conditional", "Execution", "Audit", "Proven", "Not protected"] as const;
+
+function privacySemantic(state: string) {
+  if (state === "Private") return { label: "Private", kind: "private" };
+  if (state === "Public to execution layer") return { label: "Execution", kind: "execution" };
+  if (state === "Audit-only") return { label: "Audit", kind: "audit" };
+  if (state === "Proven") return { label: "Proven", kind: "proven" };
+  if (state === "Not currently protected") return { label: "Not protected", kind: "not-protected" };
+  return { label: "Conditional", kind: "conditional" };
+}
+
+function PrivacyState({ state, role }: { state: string; role?: string }) {
+  const semantic = privacySemantic(state);
+  const accessible = role ? `${role}: ${state}. Category: ${semantic.label}.` : `${state}. Category: ${semantic.label}.`;
+  return <span className="privacy-state-wrap" aria-label={accessible} title={state}>
+    <span className={`privacy-state privacy-state-${semantic.kind}`} aria-hidden="true">{semantic.label}</span>
+    <small aria-hidden="true">{state}</small>
+  </span>;
+}
+
+function groupedPrivacyRows(rows: PrivacyRow[]) {
+  const byField = new Map(rows.map((row) => [row.field, row]));
+  const grouped = PRIVACY_GROUPS.map((group) => ({
+    label: group.label,
+    rows: group.fields.flatMap((field) => {
+      const row = byField.get(field);
+      return row ? [row] : [];
+    }),
+  }));
+  const known = new Set<string>(PRIVACY_GROUPS.flatMap((group) => [...group.fields]));
+  const other = rows.filter((row) => !known.has(row.field));
+  return other.length ? [...grouped, { label: "Other disclosures", rows: other }] : grouped;
+}
+
+function privacySecurityInterpretation(row: PrivacyRow) {
+  const states = Object.values(row.visibility);
+  if (states.includes("Not currently protected")) {
+    return "Not protected in the current prototype. Do not treat this field as confidential.";
+  }
+  if (states.every((value) => value === "Private")) {
+    return "Not disclosed across the demo roles. This does not imply additional cryptographic enforcement beyond the stated boundary.";
+  }
+  return "Visibility is role- and stage-dependent. A commitment or receipt does not by itself provide Policy ZK or private matching.";
+}
+
 function PrivacyDisclosure() {
   const state = useLoad(api.privacyDisclosure, []);
   const data = state.data;
-  return <main><header className="page-header"><div><p className="eyebrow">CURRENT IMPLEMENTATION · NOT TARGET STATE</p><h1>Privacy & disclosure</h1></div></header>
-    <div className="simulation-banner">NO PRIVATE MATCHING CLAIM · POSEIDON V2 IS NOT CIRCUIT-BOUND</div>
+  const [selectedField, setSelectedField] = useState("Agent identity");
+  const [expandedFields, setExpandedFields] = useState<Set<string>>(() => new Set(["Agent identity"]));
+  const selected = data?.rows.find((row) => row.field === selectedField) ?? data?.rows[0];
+  const groups = data ? groupedPrivacyRows(data.rows) : [];
+  const selectField = (field: string) => setSelectedField(field);
+  const toggleField = (field: string) => {
+    setSelectedField(field);
+    setExpandedFields((current) => {
+      const next = new Set(current);
+      if (next.has(field)) next.delete(field); else next.add(field);
+      return next;
+    });
+  };
+  return <main className="privacy-page"><header className="page-header privacy-header"><div><p className="eyebrow">PRIVACY BOUNDARY</p><h1>Privacy Boundary</h1><p>What each participant can see — and when.</p></div></header>
+    <section className="privacy-prototype-boundary" aria-labelledby="prototype-boundary-title">
+      <p className="eyebrow">CURRENT PROTOTYPE BOUNDARY</p>
+      <h2 id="prototype-boundary-title">The coordinator currently sees principal identity, quantity and price during coordination.</h2>
+      <div className="privacy-boundary-flags"><strong>Not private matching.</strong><strong>Not Policy ZK.</strong></div>
+      <p>Application-layer commitments are not Policy ZK. Full portfolio positions are not collected by the demo. Execution uses a Mock Router. No real funds.</p>
+    </section>
     <StateView loading={state.loading} error={state.error}>{data && <>
-      <section className="panel boundary"><SectionTitle title="Non-negotiable boundary" note="Machine-readable backend source" />{Object.entries(data.implementation_boundary).map(([name, value]) => <KeyValue key={name} label={name.replaceAll("_", " ")} value={value} />)}</section>
-      <section className="panel"><SectionTitle title="Field visibility matrix" note={`${data.rows.length} fields · ${data.roles.length} roles`} /><div className="table-wrap disclosure-table"><table><thead><tr><th>Field</th>{data.roles.map((role) => <th key={role}>{role}</th>)}<th>Current boundary</th></tr></thead><tbody>{data.rows.map((row) => <tr key={row.field}><td><strong>{row.field}</strong></td>{data.roles.map((role) => <td key={role}><span className="disclosure-state">{row.visibility[role]}</span></td>)}<td>{row.current_boundary}</td></tr>)}</tbody></table></div></section>
+      <section className="privacy-summary" aria-label="Privacy boundary summary">
+        <article><p className="eyebrow">PRIVATE BY DEFAULT</p><h2>Strategy</h2><p>Raw strategy rationale and full portfolio positions are not collected by the demo.</p></article>
+        <article><p className="eyebrow">SELECTIVE DISCLOSURE</p><h2>Trade Terms</h2><p>Asset, side, quantity and price are revealed when authorization, matching or execution requires them.</p></article>
+        <article><p className="eyebrow">VERIFIABLE RECEIPTS</p><h2>Evidence</h2><p>Signatures, commitments and result receipts support deterministic audit.</p></article>
+      </section>
+
+      <section className="panel privacy-matrix-section" aria-labelledby="privacy-matrix-title">
+        <div className="section-title"><div><h2 id="privacy-matrix-title">Field visibility matrix</h2><span>{data.rows.length} fields · {data.roles.length} roles</span></div><span>Select a field to inspect its exact boundary.</span></div>
+        <ul className="privacy-legend" aria-label="Visibility category legend">{PRIVACY_LEGEND.map((label) => {
+          const kind = label.toLowerCase().replace(" ", "-");
+          return <li key={label}><span className={`privacy-state privacy-state-${kind}`}>{label}</span></li>;
+        })}</ul>
+
+        <div className="privacy-desktop-matrix">
+          <table className="privacy-matrix">
+            <caption className="sr-only">Current field visibility by participant role. Select a field for its full current prototype boundary.</caption>
+            <colgroup><col className="privacy-field-column" />{data.roles.map((role) => <col key={role} />)}</colgroup>
+            <thead><tr><th scope="col">Field</th>{data.roles.map((role) => <th key={role} scope="col" aria-label={role}>{PRIVACY_ROLE_LABELS[role] ?? role}</th>)}</tr></thead>
+            {groups.map((group) => <tbody key={group.label} aria-label={group.label}>
+              <tr className="privacy-group-row"><th colSpan={data.roles.length + 1} scope="rowgroup">{group.label}</th></tr>
+              {group.rows.map((row) => <tr key={row.field} className={selected?.field === row.field ? "privacy-row-selected" : undefined}>
+                <th scope="row"><button type="button" aria-pressed={selected?.field === row.field} onClick={() => selectField(row.field)} onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectField(row.field); }
+                }}>{row.field}<small>View boundary</small></button></th>
+                {data.roles.map((role) => <td key={role}><PrivacyState state={row.visibility[role]} role={role} /></td>)}
+              </tr>)}
+            </tbody>)}
+          </table>
+        </div>
+
+        <div className="privacy-mobile-matrix" aria-label="Mobile field visibility list">
+          {groups.map((group) => <section key={group.label}><h3>{group.label}</h3>{group.rows.map((row) => {
+            const expanded = expandedFields.has(row.field);
+            const panelId = `privacy-mobile-${row.field.toLowerCase().replaceAll(" ", "-")}`;
+            return <article key={row.field} className="privacy-field-card">
+              <button type="button" aria-expanded={expanded} aria-controls={panelId} onClick={() => toggleField(row.field)}>
+                <strong>{row.field}</strong><span>{row.current_boundary}</span><small>{expanded ? "Hide role visibility" : "Expand role visibility"}</small>
+              </button>
+              <div id={panelId} hidden={!expanded}>{data.roles.map((role) => <div key={role}><strong>{role}</strong><PrivacyState state={row.visibility[role]} role={role} /></div>)}</div>
+            </article>;
+          })}</section>)}
+        </div>
+      </section>
+
+      {selected && <section className="panel privacy-boundary-detail" aria-labelledby="boundary-detail-title" aria-live="polite">
+        <div className="section-title"><div><p className="eyebrow">BOUNDARY DETAIL</p><h2 id="boundary-detail-title">{selected.field}</h2></div><span>Current implementation, not target state</span></div>
+        <dl>
+          <div><dt>Selected field</dt><dd>{selected.field}</dd></div>
+          <div className="privacy-detail-wide"><dt>Current prototype boundary</dt><dd>{selected.current_boundary}</dd></div>
+          <div><dt>Visibility stage</dt><dd>{[...new Set(Object.values(selected.visibility))].join(" · ")}</dd></div>
+          <div className="privacy-detail-wide"><dt>Relevant roles</dt><dd className="privacy-role-detail">{data.roles.map((role) => <span key={role}><strong>{role}</strong><PrivacyState state={selected.visibility[role]} role={role} /></span>)}</dd></div>
+          <div className="privacy-detail-wide"><dt>Security interpretation</dt><dd>{privacySecurityInterpretation(selected)}</dd></div>
+        </dl>
+      </section>}
+
+      <section className="panel privacy-implementation-facts"><SectionTitle title="Implementation facts" note="Machine-readable backend source" />
+        {Object.entries(data.implementation_boundary).map(([name, value]) => <KeyValue key={name} label={name.replaceAll("_", " ")} value={value} />)}
+      </section>
     </>}</StateView>
   </main>;
 }

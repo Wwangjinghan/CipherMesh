@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   App,
@@ -101,6 +101,49 @@ const coordination = {
     event_type: "BATCH_MATCHED", reason_code: "batch-123456789",
     created_at: "2026-08-11T00:00:00Z", correlation_id: "batch-123456789",
   }],
+};
+
+const privacyRoles = [
+  "Originating Agent",
+  "Counterparty Agent",
+  "Matcher/Coordinator",
+  "Human Approver",
+  "Execution Adapter",
+  "Auditor",
+];
+
+const privacyRow = (field: string, values: string[], currentBoundary: string) => ({
+  field,
+  visibility: Object.fromEntries(privacyRoles.map((role, index) => [role, values[index]])),
+  current_boundary: currentBoundary,
+});
+
+const privacyDisclosure = {
+  roles: privacyRoles,
+  states: ["Private", "Committed", "Proven", "Selectively disclosed", "Visible after approval", "Visible after match", "Public to execution layer", "Audit-only", "Not currently protected"],
+  rows: [
+    privacyRow("Agent identity", Array(6).fill("Not currently protected"), "P0 operator APIs expose principal identifiers; full RBAC is not implemented."),
+    privacyRow("Strategy rationale", ["Private", "Private", "Selectively disclosed", "Selectively disclosed", "Private", "Audit-only"], "Structured reason codes may be disclosed; Chain-of-Thought is rejected and never persisted."),
+    privacyRow("Full portfolio position", Array(6).fill("Private"), "Not collected by the P0 demo."),
+    privacyRow("Asset", ["Visible after approval", "Visible after match", "Visible after approval", "Visible after approval", "Public to execution layer", "Audit-only"], "Visible in approval, settlement, execution, and audit records."),
+    privacyRow("Side", ["Visible after approval", "Visible after match", "Visible after approval", "Visible after approval", "Public to execution layer", "Audit-only"], "Bound by approval digest and proof receipt context."),
+    privacyRow("Quantity", ["Visible after approval", "Visible after match", "Visible after approval", "Visible after approval", "Public to execution layer", "Audit-only"], "Exact quantity is disclosed in P0; it is not hidden by the current circuit."),
+    privacyRow("Price constraint", ["Visible after approval", "Visible after match", "Visible after approval", "Visible after approval", "Public to execution layer", "Audit-only"], "Exact limit price is disclosed to matching and execution."),
+    privacyRow("Risk limit", ["Private", "Private", "Committed", "Selectively disclosed", "Private", "Audit-only"], "Policy rules remain private; capsule digest and approved constraints are disclosed."),
+    privacyRow("Approval decision", ["Visible after approval", "Visible after approval", "Visible after approval", "Visible after approval", "Audit-only", "Audit-only"], "Actor, version, digest, decision, and timestamps are durable audit data."),
+    privacyRow("Proof receipt", ["Proven", "Proven", "Proven", "Committed", "Proven", "Audit-only"], "UI exposes receipt status/digest, not proof body. Fixture and real EZKL modes are distinct."),
+    privacyRow("Match result", ["Visible after match", "Visible after match", "Visible after match", "Visible after match", "Public to execution layer", "Audit-only"], "P0 operator view exposes both counterparties; private matching is not implemented."),
+    privacyRow("Net exposure", ["Visible after match", "Visible after match", "Visible after match", "Visible after match", "Public to execution layer", "Audit-only"], "Only residual exposure becomes an ExecutionJob."),
+    privacyRow("Execution receipt", ["Visible after match", "Visible after match", "Visible after match", "Visible after match", "Public to execution layer", "Audit-only"], "Mock Router receipt only; no real-money or on-chain settlement claim."),
+    privacyRow("Audit metadata", Array(6).fill("Audit-only"), "Task trace IDs and shared correlation ID join the lifecycle."),
+  ],
+  implementation_boundary: {
+    matching_privacy: "not implemented; P0 matching is not private",
+    poseidon_v2: "application-layer commitment; not circuit-bound",
+    fixture_proof: "deterministic simulation receipt, not a real ZK proof",
+    real_ezkl: "separate provider path; current circuit inputs and outputs are public",
+    identity_enforcement: "resource-bound demo approvers are enforced; complete RBAC is not implemented",
+  },
 };
 
 function response(body: unknown, status = 200) {
@@ -724,24 +767,86 @@ describe("CipherMesh console", () => {
     expect(body.expected_version).toBe(1);
   });
 
-  it("shows the honest privacy and circuit disclosure boundaries", async () => {
+  it("preserves all privacy fields, roles, boundaries, and honest prototype disclosures", async () => {
     window.history.replaceState({}, "", "/privacy");
-    vi.stubGlobal("fetch", vi.fn(() => response({
-      roles: ["Originating Agent", "Auditor"],
-      states: ["Not currently protected", "Audit-only"],
-      rows: [{
-        field: "Agent identity",
-        visibility: { "Originating Agent": "Not currently protected", Auditor: "Audit-only" },
-        current_boundary: "Full RBAC is not implemented.",
-      }],
-      implementation_boundary: {
-        matching_privacy: "not implemented; P0 matching is not private",
-        poseidon_v2: "application-layer commitment; not circuit-bound",
-      },
-    })));
+    vi.stubGlobal("fetch", vi.fn(() => response(privacyDisclosure)));
     render(<App />);
-    expect(await screen.findByText(/P0 matching is not private/)).toBeInTheDocument();
+
+    expect(await screen.findByRole("heading", { name: "Privacy Boundary" })).toBeInTheDocument();
+    expect(screen.getByText("What each participant can see — and when.")).toBeInTheDocument();
+    expect(screen.getByText(/coordinator currently sees principal identity, quantity and price/i)).toBeInTheDocument();
+    expect(screen.getByText("Not private matching.")).toBeInTheDocument();
+    expect(screen.getByText("Not Policy ZK.")).toBeInTheDocument();
+    expect(screen.getByText(/Execution uses a Mock Router/)).toBeInTheDocument();
+    expect(screen.getByText(/No real funds/)).toBeInTheDocument();
+    expect(screen.getByText(/P0 matching is not private/)).toBeInTheDocument();
     expect(screen.getByText(/not circuit-bound/)).toBeInTheDocument();
-    expect(screen.getByText("Not currently protected")).toBeInTheDocument();
+
+    const table = screen.getByRole("table");
+    for (const role of privacyRoles) {
+      expect(within(table).getByRole("columnheader", { name: role })).toBeInTheDocument();
+    }
+    const fieldButtons = within(table).getAllByRole("button");
+    expect(fieldButtons).toHaveLength(14);
+    for (const row of privacyDisclosure.rows) {
+      expect(within(table).getByRole("button", { name: new RegExp(`^${row.field}`) })).toBeInTheDocument();
+      expect(screen.getAllByText(row.current_boundary).length).toBeGreaterThan(0);
+    }
+    expect(within(table).getByRole("button", { name: /^Agent identity/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("updates Boundary Detail for mouse and keyboard field selection without losing granular states", async () => {
+    window.history.replaceState({}, "", "/privacy");
+    vi.stubGlobal("fetch", vi.fn(() => response(privacyDisclosure)));
+    render(<App />);
+    const table = await screen.findByRole("table");
+    const detail = screen.getByRole("heading", { name: "Agent identity", level: 2 }).closest("section");
+    expect(detail).not.toBeNull();
+    expect(within(detail as HTMLElement).getByText(privacyDisclosure.rows[0].current_boundary)).toBeInTheDocument();
+
+    const quantity = within(table).getByRole("button", { name: /^Quantity/ });
+    fireEvent.click(quantity);
+    expect(quantity).toHaveAttribute("aria-pressed", "true");
+    expect(within(detail as HTMLElement).getByRole("heading", { name: "Quantity" })).toBeInTheDocument();
+    expect(within(detail as HTMLElement).getByText(/Exact quantity is disclosed in P0/)).toBeInTheDocument();
+
+    const proof = within(table).getByRole("button", { name: /^Proof receipt/ });
+    proof.focus();
+    fireEvent.keyDown(proof, { key: "Enter" });
+    expect(proof).toHaveFocus();
+    expect(proof).toHaveAttribute("aria-pressed", "true");
+    expect(within(detail as HTMLElement).getByText(/UI exposes receipt status\/digest, not proof body/)).toBeInTheDocument();
+    expect(within(detail as HTMLElement).getAllByLabelText(/Category: Proven/).length).toBeGreaterThan(0);
+
+    expect(table.querySelector(".privacy-state-private")).toBeInTheDocument();
+    expect(table.querySelector(".privacy-state-conditional")).toBeInTheDocument();
+    expect(table.querySelector(".privacy-state-execution")).toBeInTheDocument();
+    expect(table.querySelector(".privacy-state-audit")).toBeInTheDocument();
+    expect(table.querySelector(".privacy-state-proven")).toBeInTheDocument();
+    expect(table.querySelector(".privacy-state-not-protected")).toBeInTheDocument();
+  });
+
+  it("provides a keyboard-accessible mobile accordion with all six role states", async () => {
+    window.history.replaceState({}, "", "/privacy");
+    vi.stubGlobal("fetch", vi.fn(() => response(privacyDisclosure)));
+    render(<App />);
+    await screen.findByRole("table");
+    const mobile = document.querySelector(".privacy-mobile-matrix");
+    expect(mobile).not.toBeNull();
+    const quantityToggle = within(mobile as HTMLElement).getByRole("button", { name: /^Quantity/ });
+    expect(quantityToggle).toHaveAttribute("aria-expanded", "false");
+    quantityToggle.focus();
+    fireEvent.click(quantityToggle);
+    expect(quantityToggle).toHaveFocus();
+    expect(quantityToggle).toHaveAttribute("aria-expanded", "true");
+    const panelId = quantityToggle.getAttribute("aria-controls");
+    const panel = panelId ? document.getElementById(panelId) : null;
+    expect(panel).not.toBeNull();
+    expect(panel).not.toHaveAttribute("hidden");
+    for (const role of privacyRoles) expect(within(panel as HTMLElement).getByText(role)).toBeInTheDocument();
+    expect(within(panel as HTMLElement).getAllByLabelText(/Visible after|Public to execution|Audit-only/)).toHaveLength(6);
+
+    expect(routeFromPath("/strategic")).toEqual({ page: "strategic" });
+    expect(routeFromPath("/netting/batch-existing")).toEqual({ page: "netting", batchId: "batch-existing" });
   });
 });
