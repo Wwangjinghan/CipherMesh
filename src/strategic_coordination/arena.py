@@ -104,6 +104,7 @@ class AllocationSummary(ArenaModel):
     residual_buy: str
     external_quantity_avoided: str
     external_flow_reduction: str
+    external_flow_reduction_formula: str
     gross_declared_surplus: str
     expected_failure_cost: str
     risk_adjusted_surplus: str
@@ -232,6 +233,9 @@ _MODE_REASON = {
 
 def _summary(raw: dict, mode: AllocationMode, selected: str) -> AllocationSummary:
     line = raw["allocation_lines"][0]
+    gross_flow = Decimal(raw["gross_buy"]) + Decimal(raw["gross_sell"])
+    routed_quantity = Decimal(raw["residual_buy"]) + Decimal(raw["residual_sell"])
+    reduction = format_percentage(Decimal(raw["external_flow_reduction"]))
     return AllocationSummary(
         mode=mode,
         mechanism=raw["mechanism"],
@@ -241,8 +245,11 @@ def _summary(raw: dict, mode: AllocationMode, selected: str) -> AllocationSummar
         internal_match=raw["internal_match"],
         residual_buy=raw["residual_buy"],
         external_quantity_avoided=raw["external_quantity_avoided"],
-        external_flow_reduction=format_percentage(
-            Decimal(raw["external_flow_reduction"])
+        external_flow_reduction=reduction,
+        external_flow_reduction_formula=(
+            f"({raw['gross_buy']} + {raw['gross_sell']} - {decimal_text(routed_quantity)}) "
+            f"/ ({raw['gross_buy']} + {raw['gross_sell']}) = "
+            f"{raw['external_quantity_avoided']} / {decimal_text(gross_flow)} = {reduction}"
         ),
         gross_declared_surplus=raw["gross_declared_surplus"],
         expected_failure_cost=raw["expected_failure_cost"],

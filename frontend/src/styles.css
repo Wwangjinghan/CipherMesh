@@ -91,12 +91,14 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .arena-segmented { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #284052; border-radius: 7px; overflow: hidden; }
 .arena-segmented button { border: 0; border-radius: 0; background: #08131d; color: #8193a5; padding: 10px; font: 600 11px "IBM Plex Mono"; }
 .arena-segmented button[aria-pressed="true"] { background: #173e45; color: #70e2e8; box-shadow: inset 0 0 0 1px #2a8890; }
-.arena-result-strip { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #2d5f61; border-radius: 9px; background: linear-gradient(110deg, #0c2228, #11172b); margin-bottom: 18px; overflow: hidden; }
+.arena-result-strip { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid #2d5f61; border-radius: 9px; background: linear-gradient(110deg, #0c2228, #11172b); margin-bottom: 12px; overflow: hidden; }
 .arena-result-strip div { padding: 18px 20px; border-right: 1px solid #26404c; }
 .arena-result-strip div:last-child { border-right: 0; }
 .arena-result-strip strong, .arena-result-strip span { display: block; }
 .arena-result-strip strong { color: #70e2e8; font: 500 25px "IBM Plex Mono"; }
 .arena-result-strip span { color: #8fa3b3; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; margin-top: 4px; }
+.arena-result-strip .arena-reduction { min-width: 0; }.arena-reduction span { line-height: 1.35; }.arena-reduction small { display: block; color: #aebdca; font-size: 9px; line-height: 1.35; margin-top: 5px; }
+.arena-settlement-boundary { margin-bottom: 18px; }
 .arena-participants { display: grid; grid-template-columns: .9fr 1.25fr; gap: 18px; }
 .arena-buyer { border-top: 2px solid var(--cyan); }
 .arena-sellers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -118,6 +120,7 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .arena-allocation { border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: #0a151f; }
 .arena-allocation.active { border-color: #4b6782; box-shadow: inset 0 2px 0 var(--cyan); }
 .arena-allocation p { color: #9db0c0; font-size: 11px; line-height: 1.55; min-height: 52px; }
+.arena-allocation .arena-policy-note { min-height: 0; margin: 11px 0 0; color: #c9baff; border-left: 2px solid var(--violet); padding-left: 8px; }
 .arena-compact-metrics { display: grid; gap: 5px; }.arena-compact-metrics span { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }.arena-compact-metrics strong { color: #dbe7f3; font-family: "IBM Plex Mono"; }
 .arena-flow ol { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(6, 1fr); }
 .arena-flow li { min-width: 0; position: relative; padding: 2px 12px 4px 0; }
@@ -129,6 +132,7 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .status-partial-internal-only, .status-applied { color: #f4bd70; background: #281f12; border-color: #6d4c20; }
 .status-aborted-and-released, .status-preflight-failed, .status-rejected, .status-not-mutated { color: #ff8b91; background: #291518; border-color: #713139; }
 .arena-outcome { border-left: 2px solid var(--orange); padding: 8px 0 8px 12px; color: #c4d1db; font-size: 12px; line-height: 1.6; }
+.arena-state-facts { list-style: none; margin: 10px 0 14px; padding: 10px 12px; border: 1px solid #2b3d4d; border-radius: 7px; background: #09131d; display: grid; gap: 6px; }.arena-state-facts li { color: #aebdca; font-size: 11px; }.arena-state-facts strong { color: #e3edf4; }
 .arena-ledger table { min-width: 900px; }.arena-ledger td:last-child { color: #64e2a1; }
 .arena-audit { border-color: #493d67; background: linear-gradient(145deg, #151526, #0a151f); }
 .arena-copy { padding: 5px 8px; font-size: 9px; background: #172736; border-color: #315166; }
@@ -137,6 +141,7 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .arena-audit-grid span, .arena-audit-grid code { grid-column: 1 / -1; }.arena-audit-grid span { color: var(--muted); font-size: 9px; }.arena-audit-grid code { color: #b9addf; font-size: 9px; overflow-wrap: anywhere; }
 .arena-audit summary { cursor: pointer; color: #c9baff; font-size: 11px; padding: 9px 0; }.arena-audit pre { max-height: 430px; }
 .arena-boundary-note { text-align: center; color: #738699; font: 9px "IBM Plex Mono"; letter-spacing: .06em; }
-@media (max-width: 1120px) { .arena-participants { grid-template-columns: 1fr; }.arena-flow ol { grid-template-columns: repeat(3, 1fr); row-gap: 18px; }.arena-audit-grid { grid-template-columns: repeat(3, 1fr); } }
+.arena-page button:focus-visible, .arena-page select:focus-visible, .arena-page summary:focus-visible { outline: 3px solid #f5bd6d; outline-offset: 3px; }
+@media (max-width: 1120px) { .arena-participants { grid-template-columns: 1fr; }.arena-result-strip { grid-template-columns: repeat(3, 1fr); }.arena-flow ol { grid-template-columns: repeat(3, 1fr); row-gap: 18px; }.arena-audit-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 960px) { .shell { grid-template-columns: 76px 1fr; } aside { padding: 18px 10px; }.brand > div:last-child, nav button:not(.active) { font-size: 0; }.brand-mark { width: 38px; }.safety { font-size: 0; }.safety small { display: none; }.mode-grid, .comparison, .net-grid { grid-template-columns: 1fr 1fr; } .netting-hero { grid-template-columns: 1fr; } main { padding: 28px 22px; } }
 @media (max-width: 680px) { .shell { display: block; } aside { position: static; width: 100%; height: auto; flex-direction: row; align-items: center; gap: 8px; }.brand { padding: 0; }.brand > div:last-child, .safety { display: none; } nav { display: flex; margin-left: auto; overflow-x: auto; } nav button { padding: 8px; font-size: 0; flex: 0 0 auto; } .grid.two, .mode-grid, .comparison, .form-grid, .approval-grid, .arena-hero, .arena-controls, .arena-result-strip, .arena-sellers, .arena-audit-grid { grid-template-columns: 1fr; } .arena-tags { justify-content: flex-start; }.arena-result-strip div { border-right: 0; border-bottom: 1px solid #26404c; }.arena-flow ol { grid-template-columns: 1fr; }.arena-flow li { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; }.arena-flow li:not(:last-child)::after { display: none; }.arena-flow li > div { min-height: 66px; padding-top: 2px; }.page-header { align-items: flex-start; flex-direction: column; } main { padding: 22px 14px; } }

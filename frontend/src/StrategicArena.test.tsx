@@ -51,16 +51,18 @@ const arena: StrategicArenaData = {
       selected_seller: "agent-c-principal", selected_seller_proposal_id: "proposal-c-sell",
       decision_reason: "Seller C has the lower declared ask.", internal_match: "80", residual_buy: "20",
       external_quantity_avoided: "160", external_flow_reduction: "88.9%",
+      external_flow_reduction_formula: "(100 + 80 - 20) / (100 + 80) = 160 / 180 = 88.9%",
       gross_declared_surplus: "184", expected_failure_cost: "160",
-      risk_adjusted_surplus: "-138", result_digest: digest("d"),
+      risk_adjusted_surplus: "154.4", result_digest: digest("d"),
     },
     governed: {
       mode: "GOVERNED", mechanism: "governed_strategic",
       selected_seller: "agent-b-principal", selected_seller_proposal_id: "proposal-b-sell",
       decision_reason: "Seller B has the higher risk-adjusted surplus.", internal_match: "80", residual_buy: "20",
       external_quantity_avoided: "160", external_flow_reduction: "88.9%",
+      external_flow_reduction_formula: "(100 + 80 - 20) / (100 + 80) = 160 / 180 = 88.9%",
       gross_declared_surplus: "160", expected_failure_cost: "8",
-      risk_adjusted_surplus: "142", result_digest: digest("e"),
+      risk_adjusted_surplus: "301.52", result_digest: digest("e"),
     },
   },
   oracle: {
@@ -122,11 +124,27 @@ describe("Strategic Coordination Arena", () => {
   it("renders backend-authoritative 80/20/160/88.9 results and signed actors", async () => {
     render(<StrategicArena />);
     expect(await screen.findByText("88.9%")).toBeInTheDocument();
+    expect(screen.getByText("Fixture Simulation")).toBeInTheDocument();
+    expect(screen.getByText("No Real Funds")).toBeInTheDocument();
+    expect(screen.getByText("No Real Settlement")).toBeInTheDocument();
+    expect(screen.getByText("External Routed Quantity Reduction: 88.9%")).toBeInTheDocument();
+    expect(screen.getByText("External Routed Quantity Reduction: 88.9%").closest(".arena-reduction")).toHaveAttribute(
+      "title", "(100 + 80 - 20) / (100 + 80) = 160 / 180 = 88.9%",
+    );
+    expect(screen.getByText(/Routed quantity reduction, not profit/)).toBeInTheDocument();
+    expect(screen.getByText(/READY_TO_COMMIT IS NOT SETTLED/)).toBeInTheDocument();
+    expect(screen.getAllByText("Selected: Seller B").length).toBeGreaterThan(0);
+    const governedPolicy = screen.getByText("The result follows Buyer A’s signed risk policy.");
+    expect(governedPolicy.closest(".arena-allocation")).toHaveTextContent(/Risk-adjusted declared surplus\s+301\.52/);
+    expect(screen.getByText(/Internal 80:/).closest("li")).toHaveTextContent("allocated pending settlement");
+    expect(screen.getByText(/External residual 20:/).closest("li")).toHaveTextContent("released");
+    expect(screen.getByText(/Consumed:/).closest("li")).toHaveTextContent("0");
     expect(screen.getByText("BTC external flow avoided").previousElementSibling).toHaveTextContent("160");
     expect(screen.getAllByText(/agent-b-principal/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/agent-c-principal/).length).toBeGreaterThan(0);
     expect(screen.getAllByText("✓ Mandate signature")).toHaveLength(3);
     expect(document.body.textContent).not.toContain("private_key");
+    expect(document.body.textContent).not.toMatch(/guaranteed profit|true social welfare|globally optimal|incentive compatible/i);
   });
 
   it("sends allocation selector changes to the backend instead of calculating locally", async () => {
@@ -142,10 +160,16 @@ describe("Strategic Coordination Arena", () => {
     const request = JSON.parse(String((fetchMock.mock.calls[1][1] as RequestInit).body));
     expect(request).toMatchObject({ deterministic_seed: 17, allocation_mode: "PRICE_ONLY" });
     expect(screen.getByRole("button", { name: "PRICE ONLY" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByText("Selected: Seller C").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Seller C has the lower declared ask/)).toBeInTheDocument();
   });
 
   it("submits AON and Oracle failure conditions as closed enums", async () => {
-    const fetchMock = vi.fn((_url: string, _init?: RequestInit) => response(arena));
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      void url;
+      void init;
+      return response(arena);
+    });
     vi.stubGlobal("fetch", fetchMock);
     render(<StrategicArena />);
     await screen.findByText("88.9%");
@@ -166,17 +190,46 @@ describe("Strategic Coordination Arena", () => {
     };
     vi.stubGlobal("fetch", vi.fn(() => response(failed)));
     render(<StrategicArena />);
-    expect(await screen.findByText("ORACLE_SNAPSHOT_STALE")).toBeInTheDocument();
+    expect((await screen.findAllByText("ORACLE_SNAPSHOT_STALE")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("PREFLIGHT_FAILED").length).toBeGreaterThan(0);
     expect(screen.getByText("STALE_ORACLE")).toBeInTheDocument();
     expect(screen.getAllByText(/100 → 100|80 → 80/).length).toBeGreaterThan(0);
   });
 
   it("renders a disconnected state without inventing arena results", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("offline"))));
+    const fetchMock = vi.fn(() => Promise.reject(new Error("offline")));
+    vi.stubGlobal("fetch", fetchMock);
     render(<StrategicArena />);
     expect(await screen.findByRole("alert")).toHaveTextContent("BACKEND_DISCONNECTED");
     expect(screen.queryByText("88.9%")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("renders AON abort and ready-to-commit resource facts from the API response", async () => {
+    const aborted: StrategicArenaData = {
+      ...arena,
+      conditional: { ...arena.conditional, fill_policy: "ALL_OR_NONE", state: "ABORTED_AND_RELEASED" },
+      ledger: arena.ledger.map((row) => ({ ...row, after_available: row.total_authorized, after_reserved: "0", after_allocated: "0" })),
+    };
+    const ready: StrategicArenaData = {
+      ...arena,
+      conditional: { ...arena.conditional, fill_policy: "ALL_OR_NONE", condition: "FEASIBLE", state: "READY_TO_COMMIT", accepted: true, failure_code: null, authoritative_error: null },
+      ledger: arena.ledger.map((row) => row.principal_id === "agent-a-principal" ? { ...row, after_reserved: "20", after_allocated: "80" } : row),
+    };
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => response(aborted))
+      .mockImplementationOnce(() => response(ready));
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(<StrategicArena />);
+    expect((await screen.findByText("Buyer available:")).closest("li")).toHaveTextContent("100");
+    expect(screen.getByText("Seller B available:").closest("li")).toHaveTextContent("80");
+    expect(screen.getByText("Allocated:").closest("li")).toHaveTextContent("0");
+    view.unmount();
+    render(<StrategicArena />);
+    expect((await screen.findByText("Internal pending:")).closest("li")).toHaveTextContent("80");
+    expect(screen.getByText("External residual reserved:").closest("li")).toHaveTextContent("20");
+    expect(screen.getByText(/READY_TO_COMMIT IS NOT SETTLED/)).toBeInTheDocument();
   });
 
   it("exposes accessible selectors and expandable audit evidence", async () => {
@@ -185,7 +238,7 @@ describe("Strategic Coordination Arena", () => {
     expect(screen.getByRole("group", { name: "Allocation mode" })).toBeInTheDocument();
     expect(screen.getByLabelText("Fill policy")).toBeInTheDocument();
     expect(screen.getByLabelText("External condition")).toBeInTheDocument();
-    fireEvent.click(screen.getByText(/Inspect signer addresses/));
+    fireEvent.click(screen.getByText(/View Full audit receipt/));
     expect(screen.getByText(/"resource_versions"/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Copy full audit receipt" })).toHaveAttribute("type", "button");
   });

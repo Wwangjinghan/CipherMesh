@@ -303,6 +303,7 @@ export type ArenaAllocationSummary = {
   residual_buy: string;
   external_quantity_avoided: string;
   external_flow_reduction: string;
+  external_flow_reduction_formula: string;
   gross_declared_surplus: string;
   expected_failure_cost: string;
   risk_adjusted_surplus: string;

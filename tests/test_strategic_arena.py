@@ -33,6 +33,9 @@ def test_finalist_arena_uses_authoritative_80_20_allocation_and_comparison():
     assert result.comparison.governed.residual_buy == "20"
     assert result.comparison.governed.external_quantity_avoided == "160"
     assert result.comparison.governed.external_flow_reduction == "88.9%"
+    assert result.comparison.governed.external_flow_reduction_formula == (
+        "(100 + 80 - 20) / (100 + 80) = 160 / 180 = 88.9%"
+    )
     assert result.comparison.price_only.result_digest != result.comparison.governed.result_digest
 
 

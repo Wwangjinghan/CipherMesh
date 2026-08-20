@@ -13,6 +13,11 @@ import { useLoad } from "./hooks";
 const short = (value: string | null, size = 12) =>
   value ? `${value.slice(0, size)}…${value.slice(-6)}` : "unavailable";
 
+const sellerLabel = (principalId: string) => {
+  const fixtureName = principalId.match(/^agent-([a-z])-principal$/i)?.[1];
+  return fixtureName ? `Seller ${fixtureName.toUpperCase()}` : principalId;
+};
+
 function ArenaStatus({ value }: { value: string }) {
   const safe = value.toLowerCase().replaceAll("_", "-");
   return <span className={`status arena-status status-${safe}`}>{value}</span>;
@@ -49,16 +54,51 @@ function AllocationCard({
 }) {
   return <article className={`arena-allocation ${active ? "active" : ""}`}>
     <div className="arena-card-head">
-      <div><p className="eyebrow">{summary.mode.replaceAll("_", " ")}</p><h2>{summary.selected_seller}</h2></div>
+      <div><p className="eyebrow">{summary.mode.replaceAll("_", " ")}</p><h2>Selected: {sellerLabel(summary.selected_seller)}</h2></div>
       {active && <ArenaStatus value="ACTIVE VIEW" />}
     </div>
-    <p>{summary.decision_reason}</p>
+    <p><strong>Reason:</strong> {summary.decision_reason}</p>
     <div className="arena-compact-metrics">
-      <span>Risk-adjusted <strong>{summary.risk_adjusted_surplus}</strong></span>
+      <span>Risk-adjusted declared surplus <strong>{summary.risk_adjusted_surplus}</strong></span>
       <span>Expected failure cost <strong>{summary.expected_failure_cost}</strong></span>
       <span>Internal <strong>{summary.internal_match} BTC</strong></span>
     </div>
+    {summary.mode === "GOVERNED" && <p className="arena-policy-note">The result follows Buyer A’s signed risk policy.</p>}
   </article>;
+}
+
+function ConditionalLedgerSummary({ data }: { data: StrategicArenaData }) {
+  const buyer = data.ledger.find((row) => row.principal_id === data.buyer.principal_id);
+  const seller = data.ledger.find((row) => row.principal_id === data.comparison.governed.selected_seller);
+  const consumed = data.ledger.every((row) => row.after_consumed === "0") ? "0" : "See ledger";
+  if (data.conditional.state === "PARTIAL_INTERNAL_ONLY") {
+    return <ul className="arena-state-facts">
+      <li><strong>Internal {data.conditional.internal_quantity}:</strong> allocated pending settlement</li>
+      <li><strong>External residual {data.conditional.residual_quantity}:</strong> released</li>
+      <li><strong>Consumed:</strong> {consumed}</li>
+    </ul>;
+  }
+  if (data.conditional.state === "ABORTED_AND_RELEASED") {
+    return <ul className="arena-state-facts">
+      <li><strong>Buyer available:</strong> {buyer?.after_available ?? "unavailable"}</li>
+      <li><strong>{sellerLabel(data.comparison.governed.selected_seller)} available:</strong> {seller?.after_available ?? "unavailable"}</li>
+      <li><strong>Allocated:</strong> {buyer?.after_allocated ?? "unavailable"}</li>
+      <li><strong>Reserved:</strong> {buyer?.after_reserved ?? "unavailable"}</li>
+      <li><strong>Consumed:</strong> {consumed}</li>
+    </ul>;
+  }
+  if (data.conditional.state === "READY_TO_COMMIT") {
+    return <ul className="arena-state-facts">
+      <li><strong>Internal pending:</strong> {data.conditional.internal_quantity}</li>
+      <li><strong>External residual reserved:</strong> {buyer?.after_reserved ?? data.conditional.residual_quantity}</li>
+      <li><strong>Consumed:</strong> {consumed}</li>
+    </ul>;
+  }
+  return <ul className="arena-state-facts">
+    <li><strong>Failure:</strong> {data.conditional.authoritative_error || data.conditional.failure_code || "PREFLIGHT_REJECTED"}</li>
+    <li><strong>Ledger mutation:</strong> none</li>
+    <li><strong>Consumed:</strong> {consumed}</li>
+  </ul>;
 }
 
 function CopyButton({ value, label }: { value: string; label: string }) {
@@ -95,7 +135,7 @@ function AuditReceipt({ data }: { data: StrategicArenaData }) {
       </div>)}
     </div>
     <details>
-      <summary>Inspect signer addresses, nonces, versions and disclosures</summary>
+      <summary>View Full audit receipt: signer addresses, nonces, versions and disclosures</summary>
       <pre>{full}</pre>
     </details>
   </section>;
@@ -124,7 +164,7 @@ export function StrategicArena() {
         <p>Compare price-only matching with governed coordination, then challenge the signed plan under deterministic execution conditions.</p>
       </div>
       <div className="arena-tags" aria-label="Environment boundaries">
-        <span>SIMULATION ONLY</span><span>FIXTURE KEYS ONLY</span><span>NO REAL FUNDS</span><span>NO REAL ROUTER</span>
+        <span>Fixture Simulation</span><span>Fixture Keys Only</span><span>No Real Funds</span><span>No Real Router</span><span>No Real Settlement</span>
       </div>
     </header>
 
@@ -146,14 +186,17 @@ export function StrategicArena() {
     </section>
 
     {state.loading && <div className="panel muted" role="status">Loading authoritative strategic result…</div>}
-    {state.error && <div className="panel disconnected" role="alert"><strong>Strategic arena unavailable</strong><span>{state.error.code}: {state.error.message}</span></div>}
+    {state.error && <div className="panel disconnected" role="alert"><strong>Strategic arena unavailable</strong><span>{state.error.code}: {state.error.message}</span><button type="button" onClick={() => void state.reload()}>Retry</button></div>}
     {data && <div aria-live="polite">
       <section className="arena-result-strip" aria-label="Coordination result">
+        <div><strong>{sellerLabel(data.comparison.active_mode === "PRICE_ONLY" ? data.comparison.price_only.selected_seller : data.comparison.governed.selected_seller)}</strong><span>Selected seller</span></div>
         <div><strong>{data.comparison.governed.internal_match}</strong><span>BTC internal</span></div>
         <div><strong>{data.comparison.governed.residual_buy}</strong><span>BTC residual BUY</span></div>
         <div><strong>{data.comparison.governed.external_quantity_avoided}</strong><span>BTC external flow avoided</span></div>
-        <div><strong>{data.comparison.governed.external_flow_reduction}</strong><span>external flow reduction</span></div>
+        <div className="arena-reduction" title={data.comparison.governed.external_flow_reduction_formula}><strong>{data.comparison.governed.external_flow_reduction}</strong><span>External Routed Quantity Reduction: {data.comparison.governed.external_flow_reduction}</span><small>Routed quantity reduction, not profit, fee savings, or cost reduction.</small></div>
+        <div><strong>{data.conditional.state}</strong><span>Conditional state</span></div>
       </section>
+      <div className="simulation-banner arena-settlement-boundary">READY_TO_COMMIT IS NOT SETTLED · No execution or settlement is performed by this arena.</div>
 
       <section className="arena-participants">
         <article className="panel arena-buyer">
@@ -187,6 +230,7 @@ export function StrategicArena() {
         <article className="panel">
           <div className="arena-card-head"><div><p className="eyebrow">CONDITIONAL PREFLIGHT</p><h2>{data.conditional.condition.replaceAll("_", " ")}</h2></div><ArenaStatus value={data.conditional.state} /></div>
           <p className="arena-outcome">{data.conditional.accepted ? "Application-layer checks passed. The plan is ready to commit, but is not settled." : data.conditional.authoritative_error || "The selected policy prevented external completion."}</p>
+          <ConditionalLedgerSummary data={data} />
           <dl className="arena-dl"><div><dt>Fill policy</dt><dd>{data.conditional.fill_policy}</dd></div><div><dt>Internal / residual</dt><dd>{data.conditional.internal_quantity} / {data.conditional.residual_quantity} BTC</dd></div><div><dt>Execution Oracle</dt><dd>{data.oracle.execution_price} · epoch {data.oracle.execution_epoch}</dd></div><div><dt>Settlement</dt><dd>NOT PERFORMED</dd></div></dl>
         </article>
         <article className="panel">
