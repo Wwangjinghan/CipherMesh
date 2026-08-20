@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, routeFromPath } from "./App";
 import { StrategicArena } from "./StrategicArena";
 import type { StrategicArenaData } from "./api";
+import strategicStyles from "./styles.css?raw";
 
 const digest = (letter: string) => `0x${letter.repeat(64)}`;
 
@@ -116,9 +117,28 @@ describe("Strategic Coordination Arena", () => {
 
   it("is integrated into the application route and navigation", async () => {
     expect(routeFromPath("/strategic")).toEqual({ page: "strategic" });
+    expect(routeFromPath("/netting/batch-existing")).toEqual({ page: "netting", batchId: "batch-existing" });
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Strategic Coordination Arena" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Strategic arena/i })).toHaveClass("active");
+  });
+
+  it("keeps all six flow steps and statuses while applying the finalist responsive rules", async () => {
+    render(<StrategicArena />);
+    await screen.findByText("Verified coordination flow");
+    const flow = document.querySelector(".arena-flow");
+    expect(flow).not.toBeNull();
+    expect(flow?.querySelectorAll("ol > li")).toHaveLength(6);
+    for (const step of arena.flow) {
+      expect(flow).toHaveTextContent(step.label);
+      expect(flow).toHaveTextContent(step.status);
+    }
+    expect(screen.getByText("CONDITIONAL PREFLIGHT")).toBeInTheDocument();
+    expect(screen.getByText("ORACLE BOUNDARY")).toBeInTheDocument();
+    expect(strategicStyles).toMatch(/@media \(max-width: 1500px\).*?\.arena-flow ol \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/s);
+    expect(strategicStyles).toMatch(/\.arena-flow li:not\(:last-child\)::after \{ display: none; \}/);
+    expect(strategicStyles).toMatch(/\.arena-status \{[^}]*overflow-wrap: normal;[^}]*word-break: normal;[^}]*white-space: nowrap;/);
+    expect(strategicStyles).toMatch(/@media \(max-width: 680px\).*?\.arena-flow ol \{ grid-template-columns: 1fr; \}/s);
   });
 
   it("renders backend-authoritative 80/20/160/88.9 results and signed actors", async () => {
