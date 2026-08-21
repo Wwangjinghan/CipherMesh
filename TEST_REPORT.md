@@ -247,7 +247,7 @@ npm audit
 0 vulnerabilities
 ```
 
-前端测试覆盖连接状态、任务创建、审批与拒绝、版本冲突、过期审批、事件顺序、敏感字段过滤、评估页和 ZK 边界说明。当前运行环境没有可用的内置浏览器实例，因此真实浏览器视觉/E2E 验证标记为 `NOT_VERIFIED`，没有用其他自动化方案伪造通过结果。
+前端测试覆盖连接状态、任务创建、审批与拒绝、版本冲突、过期审批、事件顺序、敏感字段过滤、评估页和 ZK 边界说明。项目所有者已于 2026-08-21 23:10 UTC+8 使用 Microsoft Edge 完成真实浏览器视觉/E2E 人工验收，状态为 `VERIFIED — 22/22 manual acceptance checks passed`；浏览器自动化仍单独标记为 `NOT_VERIFIED`，没有把人工结果冒充为自动化结果。证据记录见 `docs/acceptance/MANUAL_BROWSER_ACCEPTANCE_2026-08-21.md`。
 
 ## 演示与评估
 
