@@ -199,6 +199,8 @@ Read [docs/SECURITY.md](docs/SECURITY.md),
 ## Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Architecture boundaries](docs/ARCHITECTURE_BOUNDARIES.md)
+- [Migration and compatibility](docs/MIGRATION_AND_COMPATIBILITY.md)
 - [Agent Protocol](docs/AGENT_PROTOCOL.md)
 - [Runtime and HITL](docs/RUNTIME_AND_HITL.md)
 - [Execution lifecycle](docs/EXECUTION_LIFECYCLE.md)

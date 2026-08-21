@@ -38,6 +38,9 @@ const arena: StrategicArenaData = {
   scenario: "finalist",
   deterministic_seed: 17,
   round_id: "innovatex-final-strategic-17",
+  execution_scope: "DETERMINISTIC_SANDBOX",
+  settlement_effect: "NONE",
+  authoritative_for_funds: false,
   tags: { simulation_only: true, fixture_keys_only: true, no_real_funds: true, no_real_router: true, no_real_settlement: true },
   buyer: authority("agent-a-principal", "agent-a", "BUY", "101", "0.99"),
   sellers: [

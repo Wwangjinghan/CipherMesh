@@ -209,6 +209,9 @@ class StrategicArenaResponse(ArenaModel):
     scenario: Literal["finalist"]
     deterministic_seed: Literal[17]
     round_id: str
+    execution_scope: Literal["DETERMINISTIC_SANDBOX"] = "DETERMINISTIC_SANDBOX"
+    settlement_effect: Literal["NONE"] = "NONE"
+    authoritative_for_funds: Literal[False] = False
     tags: ArenaTags
     buyer: AuthorityCard
     sellers: list[AuthorityCard]

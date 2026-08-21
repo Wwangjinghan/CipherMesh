@@ -314,6 +314,9 @@ export type StrategicArenaData = {
   scenario: "finalist";
   deterministic_seed: 17;
   round_id: string;
+  execution_scope: "DETERMINISTIC_SANDBOX";
+  settlement_effect: "NONE";
+  authoritative_for_funds: false;
   tags: {
     simulation_only: true;
     fixture_keys_only: true;

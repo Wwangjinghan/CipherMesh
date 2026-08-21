@@ -27,6 +27,9 @@ def _request(**changes) -> StrategicArenaRequest:
 
 def test_finalist_arena_uses_authoritative_80_20_allocation_and_comparison():
     result = build_strategic_arena(_request())
+    assert result.execution_scope == "DETERMINISTIC_SANDBOX"
+    assert result.settlement_effect == "NONE"
+    assert result.authoritative_for_funds is False
     assert result.comparison.price_only.selected_seller == "agent-c-principal"
     assert result.comparison.governed.selected_seller == "agent-b-principal"
     assert result.comparison.governed.internal_match == "80"

@@ -13,6 +13,9 @@ import {
 } from "./App";
 import faviconUrl from "./assets/favicon.svg";
 import indexHtml from "../index.html?raw";
+import appEntrySource from "./App.tsx?raw";
+import appShellSource from "./app/AppShell.tsx?raw";
+import operatorPagesSource from "./pages/OperatorPages.tsx?raw";
 
 const overview = {
   mode: { profile: "demo-offline", app_env: "development", research_mode: "offline", proof_provider: "fixture", execution_router: "mock", simulated_funds_only: true },
@@ -154,6 +157,12 @@ function response(body: unknown, status = 200) {
 }
 
 describe("CipherMesh console", () => {
+  it("keeps the stable App entry as a composition boundary", () => {
+    expect(appEntrySource).toContain('from "./app/AppShell"');
+    expect(appShellSource).toContain('from "../pages/OperatorPages"');
+    expect(operatorPagesSource).not.toContain("function App(");
+    expect(operatorPagesSource).not.toContain("EtherLatticePage");
+  });
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
     vi.stubGlobal("scrollTo", vi.fn());
