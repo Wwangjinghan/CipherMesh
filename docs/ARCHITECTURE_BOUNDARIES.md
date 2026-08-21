@@ -40,6 +40,20 @@ boundary remains in `lifecycle.py`.
 The accepted path uses simulated funds and a Mock Router. Existing Uniswap V3
 and 1inch adapter skeletons are not enabled by any accepted profile.
 
+The opt-in `demo-testnet` profile extends only the internal-match branch:
+
+```text
+authoritative Layer 2 Settlement
+-> immutable OnchainSettlementJob in the same transaction
+-> buyer and selected-seller SettlementPlanV1 authorizations
+-> Sepolia worker
+-> CipherMeshTestnetSettlementV1 atomic test-asset DvP
+-> confirmed receipt + canonical event + balance-delta reconciliation
+```
+
+The residual `BUY 20` continues through the existing `ExecutionJob` and
+`DurableMockRouter`; it is never described as a public-chain or DEX fill.
+
 ## C. Strategic sandbox
 
 `src.strategic_coordination` and `POST /api/strategic/arena` are a deterministic

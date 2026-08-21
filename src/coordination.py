@@ -415,6 +415,9 @@ async def coordination_view(batch_id: str) -> dict[str, Any]:
     else:
         status = "WAITING_APPROVAL"
 
+    from .testnet.service import get_job_for_settlement
+
+    testnet_settlement = await get_job_for_settlement(batch_id)
     return {
         "batch_id": batch_id,
         "correlation_id": batch_id,
@@ -436,6 +439,7 @@ async def coordination_view(batch_id: str) -> dict[str, Any]:
             for job in jobs
         ],
         "audit_events": event_rows,
+        "testnet_settlement": testnet_settlement,
     }
 
 

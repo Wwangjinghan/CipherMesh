@@ -733,6 +733,30 @@ describe("CipherMesh console", () => {
     expect(screen.getByText("COMPLETED")).toBeInTheDocument();
   });
 
+  it("renders confirmed Sepolia evidence separately from the mock residual", async () => {
+    const withTestnet = {
+      ...coordination,
+      testnet_settlement: {
+        onchain_job_id: "onchain-1", settlement_id: "batch-123456789",
+        coordination_status: "SETTLED", internal_onchain_status: "CONFIRMED",
+        residual_execution_status: "MOCK_EXECUTED", network: "ethereum-sepolia",
+        chain_id: 11155111, contract_address: `0x${"44".repeat(20)}`,
+        plan_digest: `0x${"77".repeat(32)}`,
+        plan: { baseAmount: 8000000000, quoteAmount: 5200000000000, residualBaseAmount: 2000000000 },
+        tx_hash: `0x${"88".repeat(32)}`,
+        receipt: { block_number: 123, block_timestamp: 1787300000, confirmations: 2, event_log_index: 0, reconciled: true },
+        test_assets_only: true, residual_live_routed: false,
+      },
+    };
+    window.history.replaceState({}, "", "/netting/batch-123456789");
+    vi.stubGlobal("fetch", vi.fn(() => response(withTestnet)));
+    render(<App />);
+    expect(await screen.findByRole("region", { name: "Sepolia testnet proof" })).toHaveTextContent("CONFIRMED");
+    expect(screen.getByText("Mock / Not externally routed")).toBeInTheDocument();
+    expect(screen.getByText(/no real asset value/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /View testnet transaction/ })).toHaveAttribute("href", expect.stringContaining("sepolia.etherscan.io/tx/"));
+  });
+
   it("formats the external flow reduction without exposing backend decimal noise", async () => {
     expect(formatRatioAsPercent(0)).toBe("0.0%");
     expect(formatRatioAsPercent("0.5")).toBe("50.0%");

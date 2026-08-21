@@ -231,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="CipherMesh engineering CLI")
     parser.add_argument(
         "--profile",
-        choices=["demo-offline", "demo-signed", "demo-real-zk", "test", "production-guarded"],
+        choices=["demo-offline", "demo-signed", "demo-real-zk", "demo-testnet", "test", "production-guarded"],
         default=None,
     )
     sub = parser.add_subparsers(dest="command", required=True)

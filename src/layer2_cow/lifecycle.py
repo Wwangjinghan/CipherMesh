@@ -351,6 +351,19 @@ async def persist_batch_and_execution_jobs(
                     )
                 )
                 job_ids.append(job_id)
+            # The opt-in Sepolia internal DvP outbox is committed with the
+            # authoritative settlement. It remains separate from the existing
+            # residual ExecutionJob and is inert in every non-testnet profile.
+            from ..testnet.service import add_onchain_job_to_session
+
+            add_onchain_job_to_session(
+                session,
+                result,
+                intents,
+                exact_summary,
+                trace_id=trace_id,
+                now_ms=now,
+            )
     return job_ids
 
 

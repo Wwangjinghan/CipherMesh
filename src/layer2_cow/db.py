@@ -239,6 +239,85 @@ class ExecutionReceiptRow(Base):
     created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
+class OnchainSettlementJobRow(Base):
+    """Immutable Sepolia DvP plan plus its durable outbox state.
+
+    Signatures are public authorization artifacts. Private keys are never
+    accepted by this model or any HTTP schema.
+    """
+
+    __tablename__ = "onchain_settlement_jobs"
+    __table_args__ = (
+        UniqueConstraint(
+            "chain_id", "contract_address", "settlement_id", "plan_digest",
+            name="uq_onchain_settlement_identity",
+        ),
+    )
+
+    onchain_job_id: Mapped[str] = mapped_column(String, primary_key=True)
+    settlement_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    trace_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    chain_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    network: Mapped[str] = mapped_column(String, nullable=False)
+    contract_address: Mapped[str] = mapped_column(String, nullable=False)
+    plan_digest: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    plan_json: Mapped[str] = mapped_column(Text, nullable=False)
+    buyer_address: Mapped[str] = mapped_column(String, nullable=False)
+    seller_address: Mapped[str] = mapped_column(String, nullable=False)
+    buyer_signature: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    seller_signature: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    next_attempt_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    claimed_by: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    claim_expires_at: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    tx_hash: Mapped[Optional[str]] = mapped_column(String, nullable=True, unique=True)
+    tx_nonce: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    last_error_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    last_error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    submitted_at: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    confirmed_at: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class OnchainSettlementAttemptRow(Base):
+    __tablename__ = "onchain_settlement_attempts"
+
+    attempt_id: Mapped[str] = mapped_column(String, primary_key=True)
+    onchain_job_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    started_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    completed_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    outcome: Mapped[str] = mapped_column(String, nullable=False)
+    retryable: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    tx_hash: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error_code: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class OnchainSettlementReceiptRow(Base):
+    __tablename__ = "onchain_settlement_receipts"
+
+    receipt_id: Mapped[str] = mapped_column(String, primary_key=True)
+    onchain_job_id: Mapped[str] = mapped_column(
+        String, nullable=False, unique=True, index=True
+    )
+    tx_hash: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    chain_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    block_number: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    block_timestamp: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    confirmations: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_log_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_json: Mapped[str] = mapped_column(Text, nullable=False)
+    balance_deltas_json: Mapped[str] = mapped_column(Text, nullable=False)
+    plan_digest: Mapped[str] = mapped_column(String, nullable=False)
+    reconciled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 # Index for the most common query pattern: all fills for one account
 Index("ix_audit_account", AuditRow.__table__.c.account)
 Index("ix_audit_settlement", AuditRow.__table__.c.settlement_id)
@@ -248,7 +327,7 @@ Index("ix_audit_settlement", AuditRow.__table__.c.settlement_id)
 
 _engine:  AsyncEngine | None = None
 _Session: async_sessionmaker[AsyncSession] | None = None
-MIGRATION_HEAD = "0002_innovatex_p0"
+MIGRATION_HEAD = "0004_testnet_settlement"
 
 
 def _db_url() -> str:

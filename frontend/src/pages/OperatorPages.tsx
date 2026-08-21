@@ -399,6 +399,7 @@ export function Netting({ batchId }: { batchId?: string }) {
   const data = state.data;
   const net = data?.net_exposure;
   const nettingReduction = formatRatioAsPercent(net?.netting_reduction_ratio);
+  const testnet = data?.testnet_settlement;
   return <main><header className="page-header"><div><p className="eyebrow">SHARED CORRELATION {batchId.slice(0, 12)}</p><h1>Batch & netting</h1></div>
     {data?.status === "READY_TO_SETTLE" && <button disabled={busy} onClick={() => void settle()}>Run shared batch</button>}</header>
     <div className="simulation-banner">SIMULATION ONLY · BACKEND-AUTHORITATIVE DECIMAL RESULTS · MOCK ROUTER</div>
@@ -411,6 +412,21 @@ export function Netting({ batchId }: { batchId?: string }) {
       </section>
       <section className="panel"><SectionTitle title="Net exposure" note="Exact values supplied by backend" />
         {net ? <div className="net-grid"><KeyValue label="Gross buy" value={net.gross_buy} /><KeyValue label="Gross sell" value={net.gross_sell} /><KeyValue label="Internal match" value={net.internal_matched_quantity} /><KeyValue label="Residual buy" value={net.residual_buy} /><KeyValue label="Residual sell" value={net.residual_sell} /><KeyValue label="External execution" value={`${net.external_execution_quantity} ${net.net_side || ""}`} /><KeyValue label="External quantity avoided" value={net.externally_avoided_quantity} /><div className="netting-highlight"><KeyValue label="External flow reduction" value={nettingReduction} title={nettingReduction === "—" ? undefined : `Backend ratio: ${net.netting_reduction_ratio}`} /></div></div> : <p className="muted">Available after shared settlement.</p>}
+      </section>
+      <section className="panel testnet-proof-panel" aria-label="Sepolia testnet proof">
+        <SectionTitle title="Ethereum Sepolia · Test assets only" note="Internal DvP evidence, never residual routing" />
+        <div className="simulation-banner testnet-warning">Testnet demo — no real asset value. The 20-unit residual is not a live DEX fill.</div>
+        <div className="net-grid">
+          <KeyValue label="Allocation" value={`${net?.internal_matched_quantity || "—"} internal / ${net?.external_execution_quantity || "—"} residual`} />
+          <KeyValue label="Internal execution" value={testnet?.internal_onchain_status || "NOT_SUBMITTED"} />
+          <KeyValue label="Residual execution" value="Mock / Not externally routed" />
+          <KeyValue label="Network" value="Ethereum Sepolia (11155111)" />
+          <KeyValue label="Contract" value={testnet ? `${testnet.contract_address.slice(0, 12)}…` : "Not configured"} title={testnet?.contract_address} />
+          <KeyValue label="Plan digest" value={testnet ? `${testnet.plan_digest.slice(0, 14)}…` : "Not prepared"} title={testnet?.plan_digest} />
+          <KeyValue label="Block / time" value={testnet?.receipt ? `${testnet.receipt.block_number} / ${new Date(testnet.receipt.block_timestamp * 1000).toLocaleString("en-SG", { timeZone: "Asia/Singapore", timeZoneName: "short" })}` : "Awaiting confirmed receipt"} />
+          <KeyValue label="Reconciliation" value={testnet?.receipt?.reconciled ? "EVENT + BALANCES VERIFIED" : "NOT CONFIRMED"} />
+        </div>
+        {testnet?.tx_hash && <a href={`https://sepolia.etherscan.io/tx/${testnet.tx_hash}`} target="_blank" rel="noreferrer">View testnet transaction {testnet.tx_hash.slice(0, 14)}…</a>}
       </section>
       <section className="grid two"><div className="panel"><SectionTitle title="Residual execution" note="Mock Router only" />{data.execution_jobs.length ? data.execution_jobs.map((job) => <div key={job.execution_job_id}><KeyValue label="Job" value={job.execution_job_id.slice(0, 14)} title={job.execution_job_id} /><KeyValue label="Residual" value={`${job.quantity} ${job.side}`} /><KeyValue label="Status" value={job.status} /></div>) : <p className="muted">No external execution job.</p>}</div>
         <div className="panel"><SectionTitle title="End-to-end audit" note={`${data.audit_events.length} correlated events`} /><div className="timeline compact-timeline">{orderedEvents(data.audit_events).slice(-12).map((event) => <div className="event" key={`${event.task_id}-${event.sequence}`}><span>{event.sequence}</span><div><strong>{event.event_type}</strong><small>{event.reason_code || event.task_id?.slice(0, 10)}</small></div></div>)}</div></div></section>

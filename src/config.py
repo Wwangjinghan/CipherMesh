@@ -54,6 +54,20 @@ PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "ezkl_artifact_root": ".runtime/zk-artifacts",
         "ezkl_artifact_manifest": ".runtime/zk-artifacts/ezkl-bb-v1/bollinger-band-v1/manifest.json",
     },
+    "demo-testnet": {
+        "app_env": "development",
+        "database_url": "sqlite+aiosqlite:///.runtime/ciphermesh-testnet-demo.db",
+        "research_mode": "offline",
+        "proof_provider": "fixture",
+        "execution_router": "mock",
+        "simulated_funds_only": True,
+        "enable_noise_orders": False,
+        "operator_auth_mode": "demo",
+        "approval_signature_mode": "DISABLED",
+        "testnet_settlement_enabled": True,
+        "testnet_network": "ethereum-sepolia",
+        "testnet_chain_id": 11155111,
+    },
     "test": {
         "app_env": "test",
         "database_url": "sqlite+aiosqlite:///:memory:",
@@ -116,6 +130,18 @@ ENV_FIELDS = {
     "SIGNATURE_DEPLOYMENT_ID": "signature_deployment_id",
     "SIGNATURE_ENVIRONMENT": "signature_environment",
     "EIP712_CHAIN_ID": "eip712_chain_id",
+    "TESTNET_SETTLEMENT_ENABLED": "testnet_settlement_enabled",
+    "TESTNET_NETWORK": "testnet_network",
+    "TESTNET_CHAIN_ID": "testnet_chain_id",
+    "TESTNET_RPC_URL": "testnet_rpc_url",
+    "TESTNET_SETTLEMENT_CONTRACT": "testnet_settlement_contract",
+    "TESTNET_BASE_TOKEN_ADDRESS": "testnet_base_token_address",
+    "TESTNET_QUOTE_TOKEN_ADDRESS": "testnet_quote_token_address",
+    "TESTNET_BUYER_ADDRESS": "testnet_buyer_address",
+    "TESTNET_SELLER_ADDRESS": "testnet_seller_address",
+    "TESTNET_SUBMITTER_ADDRESS": "testnet_submitter_address",
+    "TESTNET_CONFIRMATIONS": "testnet_confirmations",
+    "TESTNET_CONTRACT_ABI_PATH": "testnet_contract_abi_path",
 }
 
 
@@ -181,9 +207,24 @@ class Settings(BaseModel):
     signature_environment: str = "development"
     eip712_chain_id: int = Field(default=31337, ge=0)
 
+    testnet_settlement_enabled: bool = False
+    testnet_network: str = "disabled"
+    testnet_chain_id: int = Field(default=11155111, ge=1)
+    testnet_rpc_url: SecretStr | None = None
+    testnet_settlement_contract: str = ""
+    testnet_base_token_address: str = ""
+    testnet_quote_token_address: str = ""
+    testnet_buyer_address: str = ""
+    testnet_seller_address: str = ""
+    testnet_submitter_address: str = ""
+    testnet_confirmations: int = Field(default=2, ge=1, le=128)
+    testnet_contract_abi_path: str = (
+        "contracts/artifacts/CipherMeshTestnetSettlementV1.json"
+    )
+
     @field_validator(
         "app_env", "log_level", "research_mode", "proof_provider",
-        "execution_router", "operator_auth_mode",
+        "execution_router", "operator_auth_mode", "testnet_network",
     )
     @classmethod
     def normalize_enum_like(cls, value: str) -> str:
@@ -224,6 +265,38 @@ class Settings(BaseModel):
             raise ValueError("demo-signed requires EIP712_V1 approvals")
         if self.profile != "demo-signed" and self.approval_signature_mode != "DISABLED":
             raise ValueError("signed approval is opt-in through demo-signed only")
+        if self.profile != "demo-testnet" and self.testnet_settlement_enabled:
+            raise ValueError("testnet settlement is opt-in through demo-testnet only")
+        if self.profile == "demo-testnet":
+            if not self.testnet_settlement_enabled:
+                raise ValueError("demo-testnet requires testnet settlement")
+            if self.testnet_network != "ethereum-sepolia" or self.testnet_chain_id != 11155111:
+                raise ValueError("demo-testnet is fixed to Ethereum Sepolia chain 11155111")
+            required = {
+                "TESTNET_RPC_URL": self.testnet_rpc_url,
+                "TESTNET_SETTLEMENT_CONTRACT": self.testnet_settlement_contract,
+                "TESTNET_BASE_TOKEN_ADDRESS": self.testnet_base_token_address,
+                "TESTNET_QUOTE_TOKEN_ADDRESS": self.testnet_quote_token_address,
+                "TESTNET_BUYER_ADDRESS": self.testnet_buyer_address,
+                "TESTNET_SELLER_ADDRESS": self.testnet_seller_address,
+                "TESTNET_SUBMITTER_ADDRESS": self.testnet_submitter_address,
+            }
+            missing = [name for name, value in required.items() if not value]
+            if missing:
+                raise ValueError(
+                    "demo-testnet configuration is incomplete: " + ", ".join(missing)
+                )
+            for name, value in required.items():
+                if name == "TESTNET_RPC_URL":
+                    continue
+                if not isinstance(value, str) or not (
+                    value.startswith("0x") and len(value) == 42
+                ):
+                    raise ValueError(f"{name} must be a 20-byte EVM address")
+                try:
+                    bytes.fromhex(value[2:])
+                except ValueError as exc:
+                    raise ValueError(f"{name} must be a hexadecimal EVM address") from exc
         if self.app_env == "production" and self.enable_noise_orders:
             raise ValueError("production-guarded forbids noise orders")
         if "*" in self.cors_allowed_origins and self.cors_allow_credentials:
@@ -270,6 +343,15 @@ class Settings(BaseModel):
             "operator_auth_mode": self.operator_auth_mode,
             "approval_signature_mode": self.approval_signature_mode,
             "signature_environment": self.signature_environment,
+            "testnet": {
+                "enabled": self.testnet_settlement_enabled,
+                "network": self.testnet_network,
+                "chain_id": self.testnet_chain_id,
+                "rpc_configured": self.testnet_rpc_url is not None,
+                "contract_configured": bool(self.testnet_settlement_contract),
+                "assets": "test-only tBTC / tUSDC" if self.testnet_settlement_enabled else "none",
+                "residual_router": "mock",
+            },
             "api": {"host": self.api_host, "port": self.api_port},
         }
 
@@ -309,7 +391,20 @@ class Settings(BaseModel):
             "SIGNATURE_DEPLOYMENT_ID": self.signature_deployment_id,
             "SIGNATURE_ENVIRONMENT": self.signature_environment,
             "EIP712_CHAIN_ID": str(self.eip712_chain_id),
+            "TESTNET_SETTLEMENT_ENABLED": str(self.testnet_settlement_enabled).lower(),
+            "TESTNET_NETWORK": self.testnet_network,
+            "TESTNET_CHAIN_ID": str(self.testnet_chain_id),
+            "TESTNET_SETTLEMENT_CONTRACT": self.testnet_settlement_contract,
+            "TESTNET_BASE_TOKEN_ADDRESS": self.testnet_base_token_address,
+            "TESTNET_QUOTE_TOKEN_ADDRESS": self.testnet_quote_token_address,
+            "TESTNET_BUYER_ADDRESS": self.testnet_buyer_address,
+            "TESTNET_SELLER_ADDRESS": self.testnet_seller_address,
+            "TESTNET_SUBMITTER_ADDRESS": self.testnet_submitter_address,
+            "TESTNET_CONFIRMATIONS": str(self.testnet_confirmations),
+            "TESTNET_CONTRACT_ABI_PATH": self.testnet_contract_abi_path,
         }
+        if self.testnet_rpc_url is not None:
+            values["TESTNET_RPC_URL"] = self.testnet_rpc_url.get_secret_value()
         if self.llm_base_url:
             values["LLM_BASE_URL"] = self.llm_base_url
         if self.llm_model:

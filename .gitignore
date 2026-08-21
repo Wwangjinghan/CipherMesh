@@ -82,6 +82,7 @@ node_modules/
 .vite/
 frontend/dist/
 frontend/build/
+contracts/artifacts/
 web/dist/
 web/build/
 

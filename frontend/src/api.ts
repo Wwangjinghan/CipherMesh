@@ -238,6 +238,30 @@ export type CoordinationView = {
     created_at: string;
     correlation_id: string;
   }>;
+  testnet_settlement?: TestnetSettlementStatus | null;
+};
+
+export type TestnetSettlementStatus = {
+  onchain_job_id: string;
+  settlement_id: string;
+  coordination_status: string;
+  internal_onchain_status: "PENDING" | "LEASED" | "SUBMITTED" | "CONFIRMED" | "RETRYABLE" | "REVERTED" | "DEAD_LETTER";
+  residual_execution_status: string;
+  network: string;
+  chain_id: number;
+  contract_address: string;
+  plan_digest: string;
+  plan: { baseAmount: number; quoteAmount: number; residualBaseAmount: number };
+  tx_hash: string | null;
+  receipt: null | {
+    block_number: number;
+    block_timestamp: number;
+    confirmations: number;
+    event_log_index: number;
+    reconciled: boolean;
+  };
+  test_assets_only: true;
+  residual_live_routed: false;
 };
 
 export type PrivacyDisclosure = {
@@ -446,6 +470,8 @@ export const api = {
       `/api/coordination/${encodeURIComponent(batchId)}/settle`,
       { method: "POST", body: "{}" },
     ),
+  testnetSettlement: (settlementId: string) =>
+    request<TestnetSettlementStatus>(`/testnet/settlements/${encodeURIComponent(settlementId)}`),
   privacyDisclosure: () =>
     request<PrivacyDisclosure>("/api/privacy/disclosure"),
   strategicArena: (body: StrategicArenaRequest) =>

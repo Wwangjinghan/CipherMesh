@@ -45,6 +45,11 @@ have moved.
 No URL, response field, status code, error code, database transaction, or
 idempotency rule is intentionally changed by this structural split.
 
+Revision `0004_testnet_settlement` adds an opt-in internal test-asset DvP
+outbox. It does not replace or reinterpret residual `ExecutionJob` rows.
+`demo-offline`, `demo-signed`, `demo-real-zk`, `test`, and
+`production-guarded` do not create on-chain jobs.
+
 ## Frontend migration rule
 
 Routing, application shell, page components, shared components, and formatters

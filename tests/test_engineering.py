@@ -34,6 +34,8 @@ def test_configuration_profiles_and_public_summary_are_secret_free():
     assert offline.proof_provider == "fixture"
     assert real.proof_provider == "ezkl"
     assert test.database_url.endswith(":memory:")
+    with pytest.raises((ValidationError, ValueError), match="configuration is incomplete"):
+        load_settings("demo-testnet", environ={})
     secret = Settings(
         profile="demo-offline",
         llm_api_key="private-value",
@@ -112,12 +114,12 @@ def test_initial_migration_upgrade_constraints_and_disposable_downgrade(tmp_path
             for row in connection.execute("PRAGMA index_list(processed_intents)")
         }
     assert set(Base.metadata.tables).issubset(tables)
-    assert version == "0003_p1a_signed"
+    assert version == "0004_testnet_settlement"
     assert {
         "sqlite_autoindex_processed_intents_2",
         "sqlite_autoindex_processed_intents_3",
     }.intersection(indexes)
-    assert _alembic(database, "current").stdout.strip().startswith("0003_p1a_signed")
+    assert _alembic(database, "current").stdout.strip().startswith("0004_testnet_settlement")
     _alembic(database, "downgrade", "base")
     with sqlite3.connect(database) as connection:
         remaining = {

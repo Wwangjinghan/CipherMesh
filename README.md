@@ -174,6 +174,7 @@ npm run build
 
 - `demo-offline`: Offline Research, Fixture Proof, Mock Router.
 - `demo-real-zk`: Offline Research, isolated real EZKL, Mock Router.
+- `demo-testnet`: opt-in Sepolia tBTC/tUSDC internal DvP; residual routing stays Mock.
 - `test`: isolated test database, Fixture Proof, no network.
 - `production-guarded`: strict configuration contract only; still simulated
   funds and Mock Router, and not a production-readiness claim.
@@ -207,6 +208,8 @@ Read [docs/SECURITY.md](docs/SECURITY.md),
 - [Demo guide](docs/DEMO.md)
 - [API](docs/API.md)
 - [Database migrations](docs/DATABASE_MIGRATIONS.md)
+- [Sepolia test-asset demo](docs/testnet/SEPOLIA_DEMO.md)
+- [Testnet claims and limitations](docs/testnet/CLAIMS_AND_LIMITATIONS.md)
 - [Evaluation](docs/EVALUATION.md)
 - [Interview guide](docs/INTERVIEW_GUIDE.md)
 
