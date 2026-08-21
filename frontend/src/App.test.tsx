@@ -581,6 +581,9 @@ describe("CipherMesh console", () => {
   it("formats approval time with an explicit offset", () => {
     expect(formatExpiry(
       "2026-08-04T11:33:49.000+00:00",
+    )).toBe("2026-08-04 19:33:49 +08:00");
+    expect(formatExpiry(
+      "2026-08-04T11:33:49.000+00:00",
       "Asia/Singapore",
     )).toBe("2026-08-04 19:33:49 +08:00");
     const boundary = Date.parse("2026-08-04T11:55:02.000+00:00");

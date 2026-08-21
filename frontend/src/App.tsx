@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api, type CoordinationIntent, type CoordinationView, type PrivacyDisclosure as PrivacyDisclosureData } from "./api";
 import { useLoad, useTaskPolling } from "./hooks";
 import { StrategicArena } from "./StrategicArena";
+import { EtherLatticePage } from "./EtherLattice";
 
 type Route =
   | { page: "overview" }
@@ -11,6 +12,7 @@ type Route =
   | { page: "netting"; batchId?: string }
   | { page: "strategic" }
   | { page: "privacy" }
+  | { page: "ether-lattice" }
   | { page: "task"; taskId: string }
   | { page: "approval"; taskId: string };
 
@@ -23,6 +25,7 @@ function routeFromPath(pathname: string): Route {
   if (parts[0] === "netting") return { page: "netting", batchId: parts[1] };
   if (parts[0] === "strategic") return { page: "strategic" };
   if (parts[0] === "privacy") return { page: "privacy" };
+  if (parts[0] === "experiments" && parts[1] === "ether-lattice") return { page: "ether-lattice" };
   if (parts[0] === "create") return { page: "create" };
   if (parts[0] === "evaluation") return { page: "evaluation" };
   if (parts[0] === "zk") return { page: "zk" };
@@ -316,7 +319,7 @@ function normaliseOffset(value: string): string {
 }
 
 export function formatExpiry(expiresAt: string, timeZone?: string): string {
-  const zone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const zone = timeZone || "Asia/Singapore";
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
@@ -785,6 +788,7 @@ export function App() {
     window.addEventListener("popstate", update);
     return () => window.removeEventListener("popstate", update);
   }, []);
+  if (route.page === "ether-lattice") return <EtherLatticePage />;
   return <div className="shell"><aside><div className="brand"><div className="brand-mark">CM</div><div><strong>CipherMesh</strong><span>Operator Console</span></div></div>
     <nav>{NAV.map(([path, label, icon]) => <button key={path} className={(route.page === "overview" && path === "/") || route.page === path.slice(1) ? "active" : ""} onClick={() => navigate(path)}><span>{icon}</span>{label}</button>)}</nav>
     <div className="safety"><span className="safety-dot" />Simulation only<small>Mock Router · no funds</small></div>
