@@ -4,10 +4,12 @@ Revision `0001_initial` includes every current ORM table from Layer 2,
 processed intents, settlement/outbox execution, Agent Protocol and Dynamic
 Runtime/HITL/checkpoint storage.
 
-The current head is `0004_testnet_settlement`. Revision `0003_p1a_signed`
+The current head is `0005_private_negotiation`. Revision `0003_p1a_signed`
 contains signed-approval/key-binding records; `0004` adds the independent
 on-chain settlement job, attempt, and receipt tables without changing the
-existing residual `execution_jobs` semantics.
+existing residual `execution_jobs` semantics. Revision `0005` adds the
+public-only private-negotiation Agreement and residual state without storing
+complete private mandates.
 
 Create a new database:
 

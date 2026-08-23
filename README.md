@@ -1,7 +1,12 @@
 # CipherMesh
 
-> CipherMesh is a verifiable, privacy-aware multi-agent coordination and
-> simulated execution system for high-stakes financial workflows.
+> CipherMesh is a private negotiation and verifiable execution runtime for
+> independently authorized economic agents.
+
+CipherMesh does not coordinate agents on their behalf. It gives independently
+authorized agents a private and verifiable space to coordinate with each other.
+Authority never leaves the Principal. CipherMesh is not the coordinator. It is
+the protocol through which agents coordinate.
 
 CipherMesh explores a practical question: when a financial workflow needs
 heterogeneous research, deterministic quantitative analysis, private risk
@@ -29,23 +34,26 @@ profit claim, and does not hide the current ZK circuit's public inputs.
 
 ```mermaid
 flowchart TD
-    T["Task"] --> S["Bounded Supervisor"]
-    S --> R["Research Agent"]
-    S --> Q["Quant Agent"]
-    S --> K["Risk Policy Agent"]
-    K --> H["Human Approval"]
-    H --> Z["Isolated ZK Worker"]
-    Z --> M["Matching & Settlement"]
-    M --> E["Mock Execution Worker"]
-    E --> A["Audit & Evaluation"]
+    PA["Principal A"] --> AA["Agent A · private mandate"]
+    PB["Principal B"] --> AB["Agent B · private mandate"]
+    AA --> N["Private negotiation session"]
+    AB --> N
+    N --> V["Bounded offers · simulated proofs · shared digest"]
+    V --> G["Co-signed Agreement Artifact"]
+    G --> S["Settlement of agreed portion"]
+    G --> R["Residual returned to originating agent"]
+    R -->|"explicit Mock action only"| E["ExecutionJob"]
+    S --> A["Audit"]
+    E --> A
 ```
 
 | Plane | Responsibility |
 | --- | --- |
+| Negotiation | Agent-to-agent session, commitments, bounded offers, co-signatures |
 | Control | Task lifecycle, Supervisor, budgets, HITL |
 | Agent | Research, Quant, Risk, manifests, Tool Registry, Artifacts |
 | Verification | Poseidon application commitment and optional real EZKL proof |
-| Settlement | CoW-style matching, durable intents, transactional outbox |
+| Settlement | Co-signed Agreement finality and the retained Legacy CoW compatibility path |
 | Execution | Idempotent slices through Mock Router and simulated funds |
 | Evaluation | Fair baselines, fault injection, privacy/safety gates |
 
@@ -74,6 +82,13 @@ npm run dev
 
 Open `http://localhost:5173`. The console reads the real backend; when the API
 is unavailable it shows `Disconnected` instead of fixture success.
+
+The primary reviewed demo is `http://localhost:5173/private-negotiation`.
+Complete mandates remain agent-local; CipherMesh receives commitments, bounded
+offers, simulated proof receipts and the public terms both agents co-sign. When
+agents reach only a partial agreement, CipherMesh finalizes the agreed portion
+and returns the residual to the originating agent. `/netting` remains a clearly
+labelled Legacy compatibility demo.
 
 The same offline demo boundary is available through Compose:
 

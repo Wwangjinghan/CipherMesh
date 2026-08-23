@@ -431,6 +431,21 @@ export type StrategicArenaData = {
   };
 };
 
+export type PrivateNegotiationView = {
+  session: { session_id: string; status: string; compatibility_tag: string; deadline: number };
+  participants: Array<{ participant_id: string; principal_id: string; agent_id: string; role: "BUYER" | "SELLER"; mandate_commitment: string }>;
+  offers: Array<{ offer_id: string; participant_id: string; public_quantity: string; public_price: string; asset: string; settlement_asset: string }>;
+  proofs: Array<{ participant_id: string; proof_digest: string; proof_mode: "FIXTURE" | "MOCK"; zk_status: "SIMULATED"; real_zk_negotiation: false; verified: boolean }>;
+  acceptances: Array<{ participant_id: string; terms_digest: string; agent_signer_address: string }>;
+  agreement: null | { agreement_id: string; status: string; agreed_quantity: string; agreed_price: string; asset: string; settlement_asset: string; terms_digest: string; artifact_digest: string };
+  settlement: null | { status: string; quantity: string; price: string };
+  residual: null | { residual_id: string; owner_principal_id: string; owner_agent_id: string; side: "BUY" | "SELL"; quantity: string; status: string; version: number };
+  residual_actions: Array<{ action_id: string; action: string; action_digest: string }>;
+  execution_jobs: Array<{ execution_job_id: string; status: string; router_mode: "MOCK"; source: "EXPLICIT_RESIDUAL_ACTION" }>;
+  lifecycle: Array<{ sequence: number; event_type: string; payload: Record<string, unknown> }>;
+  privacy_boundary: { private_agent_state: string; ciphermesh_visible_state: string; proof_mode: string; zk_status: string; real_zk_negotiation: false };
+};
+
 export const api = {
   overview: () => request<OverviewData>("/api/overview"),
   createTask: (body: Record<string, unknown>) =>
@@ -463,6 +478,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ deterministic_seed: deterministicSeed }),
     }),
+  createPrivateNegotiationDemo: () =>
+    request<PrivateNegotiationView>("/api/negotiations/demo", {
+      method: "POST",
+      body: JSON.stringify({ deterministic_seed: 17 }),
+    }),
+  privateNegotiation: (sessionId: string) =>
+    request<PrivateNegotiationView>(
+      `/api/negotiations/sessions/${encodeURIComponent(sessionId)}`,
+    ),
+  residualAction: (residualId: string, body: Record<string, unknown>) =>
+    request<Record<string, unknown>>(
+      `/api/residuals/${encodeURIComponent(residualId)}/actions`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   coordination: (batchId: string) =>
     request<CoordinationView>(`/api/coordination/${encodeURIComponent(batchId)}`),
   settleCoordination: (batchId: string) =>

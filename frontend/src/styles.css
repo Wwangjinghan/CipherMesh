@@ -78,6 +78,42 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .boundary { border-color: #503c75; background: linear-gradient(145deg, #161526, #0c1420); }.boundary p { color: #c2b8db; line-height: 1.6; font-size: 13px; }
 .demo-start { max-width: 780px; padding: 30px; }.demo-start h2 { font-size: 22px; line-height: 1.45; }.demo-start p { color: var(--muted); line-height: 1.7; }
 .intent-card { border: 1px solid var(--line); border-top: 2px solid var(--cyan); background: var(--panel); border-radius: 9px; padding: 20px; margin-bottom: 18px; }.intent-sell { border-top-color: var(--violet); }.intent-card h2 { margin-top: 5px; font: 500 18px "IBM Plex Mono"; }.approval-actions.compact { margin-top: 18px; }.netting-hero { display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 20px; border-color: #2d5f61; }.netting-hero > span { color: var(--muted); font-size: 12px; }.netting-hero > strong { font-size: 17px; line-height: 1.5; }.net-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 22px; }.netting-highlight { margin: 4px -10px; padding: 0 10px; border: 1px solid #2d5f61; border-radius: 7px; background: #0d2228; }.netting-highlight .key-value { border-bottom: 0; }.netting-highlight .key-value strong { color: #70e2e8; font-size: 18px; }.compact-timeline { max-height: 440px; overflow: auto; }.testnet-proof-panel { border-color: #315f73; }.testnet-proof-panel a { color: var(--cyan); overflow-wrap: anywhere; }.testnet-warning { margin: 0 0 14px; }
+/* Primary private-negotiation product path. Legacy netting remains isolated. */
+.header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.negotiation-page { max-width: 1440px; }
+.negotiation-page .page-header p:last-child { color: var(--muted); max-width: 850px; line-height: 1.6; margin: 8px 0 0; }
+.negotiation-environment { border: 1px solid #315166; color: #9fd9de; background: #10212c; border-radius: 7px; padding: 10px 13px; font: 500 11px "IBM Plex Mono"; letter-spacing: .08em; margin-bottom: 18px; }
+.negotiation-intro { max-width: 900px; padding: 30px; border-color: #315f73; }
+.negotiation-intro h2 { max-width: 720px; font-size: 25px; line-height: 1.35; }
+.negotiation-intro > p:not(.eyebrow, .form-error) { color: #a9bbca; line-height: 1.7; }
+.negotiation-flow ol { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.negotiation-flow li { min-width: 0; border: 1px solid #284454; background: #0b1a24; border-radius: 7px; padding: 12px; }
+.negotiation-flow li span { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid #31717a; border-radius: 50%; color: var(--cyan); font: 10px "IBM Plex Mono"; }
+.negotiation-flow li strong, .negotiation-flow li small { display: block; }
+.negotiation-flow li strong { margin-top: 10px; font-size: 12px; }
+.negotiation-flow li small { margin-top: 5px; color: #65d6a0; font: 8px "IBM Plex Mono"; letter-spacing: .08em; }
+.negotiation-agent { border-top: 2px solid var(--cyan); }
+.negotiation-agent:nth-child(2) { border-top-color: var(--violet); }
+.negotiation-agreement { border-color: #4d4778; background: linear-gradient(145deg, #15172a, #0a151f); }
+.negotiation-agreement .mode-grid { margin-bottom: 8px; }
+.negotiation-residual { border-color: #315f73; }
+.negotiation-default { color: #9fd9de; border: 1px solid #315166; background: #10212c; border-radius: 6px; padding: 10px 12px; font: 600 10px "IBM Plex Mono"; letter-spacing: .05em; }
+.residual-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.residual-actions button { min-height: 38px; font-size: 10px; }
+.negotiation-execution-evidence { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 18px; margin-top: 14px; padding: 4px 14px; border: 1px solid #315166; background: #0c1d27; border-radius: 7px; }
+.negotiation-verification { border-color: #315f73; }
+.negotiation-verification-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.negotiation-verification-grid > div { min-width: 0; border: 1px solid #28593f; background: #10251f; border-radius: 6px; padding: 11px; }
+.negotiation-verification-grid span, .negotiation-verification-grid strong { display: block; }
+.negotiation-verification-grid span { color: #9eb0c1; font-size: 10px; line-height: 1.4; }
+.negotiation-verification-grid strong { color: #70daa1; margin-top: 7px; font: 600 10px "IBM Plex Mono"; overflow-wrap: normal; word-break: normal; }
+.negotiation-proof-details { border-color: #315166; color: #b8c8d4; }
+.negotiation-proof-details summary { cursor: pointer; color: #8ddbe0; font: 600 11px "IBM Plex Mono"; padding: 2px 0; }
+.negotiation-proof-details summary::marker { color: #5a9faa; }
+.negotiation-proof-copy { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 8px; }
+.negotiation-proof-copy > p { color: #8fa2b3; font-size: 11px; line-height: 1.65; margin-bottom: 0; }
+.negotiation-truth-fields { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 13px; }
+.negotiation-truth-fields code { color: #9eb0c1; border: 1px solid #2b4051; background: #0a151f; border-radius: 5px; padding: 5px 7px; font-size: 9px; }
 /* Privacy boundary: one page scroll, with a compact desktop matrix and mobile field disclosure. */
 .privacy-page { max-width: 1440px; }
 .privacy-header { align-items: flex-end; }.privacy-header p:last-child { color: var(--muted); margin: 8px 0 0; }
@@ -185,4 +221,16 @@ input[aria-invalid="true"] { border-color: var(--red); }
   .privacy-role-detail { grid-template-columns: 1fr; }
   .privacy-implementation-facts .key-value { display: grid; align-items: start; padding: 10px 0; }
   .privacy-implementation-facts .key-value strong { max-width: none; text-align: left; }
+}
+
+@media (max-width: 1180px) {
+  .negotiation-flow ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .negotiation-verification-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .negotiation-execution-evidence { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 680px) {
+  .negotiation-flow ol { grid-template-columns: 1fr; }
+  .negotiation-verification-grid, .negotiation-execution-evidence { grid-template-columns: 1fr; }
+  .header-actions { justify-content: flex-start; }
 }

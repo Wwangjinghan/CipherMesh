@@ -20,6 +20,7 @@ from ..agent_runtime.api import router as agent_runtime_router
 from ..api_surface import router as operator_console_router
 from ..config import load_settings
 from ..coordination import router as coordination_router
+from ..private_negotiation.api import router as private_negotiation_router
 from ..strategic_arena_api import router as strategic_arena_router
 from ..testnet.api import router as testnet_router
 from .gateway import lifespan, router as gateway_router
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
     application.include_router(agent_runtime_router)
     application.include_router(operator_console_router)
     application.include_router(coordination_router)
+    application.include_router(private_negotiation_router)
     application.include_router(strategic_arena_router)
     application.include_router(testnet_router)
     application.include_router(gateway_router)

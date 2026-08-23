@@ -4,6 +4,7 @@ export type Route =
   | { page: "evaluation" }
   | { page: "zk" }
   | { page: "netting"; batchId?: string }
+  | { page: "private-negotiation"; sessionId?: string }
   | { page: "strategic" }
   | { page: "privacy" }
   | { page: "ether-lattice" }
@@ -12,12 +13,13 @@ export type Route =
 
 export const NAV = [
   ["/", "Overview", "O"],
+  ["/private-negotiation", "Private negotiation", "P"],
   ["/create", "Create task", "+"],
-  ["/netting", "Netting demo", "N"],
+  ["/netting", "Legacy netting", "N"],
   ["/strategic", "Strategic arena", "S"],
   ["/privacy", "Privacy", "P"],
   ["/evaluation", "Evaluation", "E"],
-  ["/zk", "ZK boundary", "Z"],
+  ["/zk", "Proof boundary", "Z"],
 ] as const;
 
 export function routeFromPath(pathname: string): Route {
@@ -27,6 +29,7 @@ export function routeFromPath(pathname: string): Route {
   }
   if (parts[0] === "tasks" && parts[1]) return { page: "task", taskId: parts[1] };
   if (parts[0] === "netting") return { page: "netting", batchId: parts[1] };
+  if (parts[0] === "private-negotiation") return { page: "private-negotiation", sessionId: parts[1] };
   if (parts[0] === "strategic") return { page: "strategic" };
   if (parts[0] === "privacy") return { page: "privacy" };
   if (parts[0] === "experiments" && parts[1] === "ether-lattice") return { page: "ether-lattice" };

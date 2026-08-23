@@ -2,6 +2,10 @@
 
 ## Supported entry points
 
+The primary browser product route is `/private-negotiation`, backed by
+`src.private_negotiation`. `/netting` is retained as a **Legacy / Compatibility
+Path** with its frozen approval and automatic Mock residual behavior.
+
 New Agent integrations use `DynamicAgentRuntime` through `python -m src.cli`.
 The ASGI service remains `src.layer2_cow.app:app`; the module is now a thin
 composition/compatibility entry and re-exports historical endpoint helpers used
@@ -49,6 +53,12 @@ Revision `0004_testnet_settlement` adds an opt-in internal test-asset DvP
 outbox. It does not replace or reinterpret residual `ExecutionJob` rows.
 `demo-offline`, `demo-signed`, `demo-real-zk`, `test`, and
 `production-guarded` do not create on-chain jobs.
+
+Revision `0005_private_negotiation` adds separate public-only session,
+participant, offer, proof, acceptance, Agreement, settlement, residual, action
+and event records. It does not reinterpret old Layer 2 Settlement rows or
+modify the Legacy Netting path. Existing databases upgrade forward from 0004;
+disposable migration tests cover both empty-to-head and 0004-to-head.
 
 ## Frontend migration rule
 

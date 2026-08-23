@@ -1,5 +1,19 @@
 # Architecture Boundaries
 
+## Primary product boundary: private negotiation
+
+CipherMesh is not the coordinator. It is the protocol through which agents
+coordinate. Complete mandates remain in agent-local state; the new
+`src.private_negotiation` boundary persists only commitments, bounded offers,
+simulated proof receipts, co-signed public terms, settlement and independently
+owned residual decisions. See
+[`PRIVATE_NEGOTIATION_ARCHITECTURE.md`](PRIVATE_NEGOTIATION_ARCHITECTURE.md).
+
+The persistent execution path below remains authoritative infrastructure. In
+the new product path it receives a residual `ExecutionJob` only after an
+explicit, validated Mock residual action. The old automatic behavior is scoped
+to the Legacy Netting compatibility path.
+
 CipherMesh has one authoritative offchain execution path and two deliberately
 non-authoritative demonstration surfaces. These boundaries are dependency
 rules, not only documentation labels.
@@ -18,7 +32,21 @@ evaluation adapters. New product behavior must not be added to them.
 `src.layer1_perception` is a deprecated early state skeleton. It is retained for
 schema compatibility only. Production modules must not import it.
 
-## B. Persistent execution path
+## B. Persistent execution paths
+
+Primary Private Negotiation path:
+
+```text
+agent-local mandates
+-> commitments + bounded offers + Fixture proof envelopes
+-> matching terms digests + two EIP-712 agent signatures
+-> immutable AgreementArtifactV1
+-> settlement of the agreed portion
+-> residual returned to the originating agent
+-> optional ExecutionJob only after an explicit residual action
+```
+
+Legacy Netting compatibility path:
 
 ```text
 DynamicAgentRuntime

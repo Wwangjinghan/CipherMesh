@@ -20,7 +20,7 @@ export function Overview() {
     <main>
       <header className="page-header">
         <div><p className="eyebrow">CONTROL PLANE</p><h1>System overview</h1></div>
-        <button onClick={() => navigate("/create")}>Create simulated task</button>
+        <div className="header-actions"><button className="secondary" onClick={() => navigate("/create")}>Create simulated task</button><button onClick={() => navigate("/private-negotiation")}>Open private negotiation</button></div>
       </header>
       <StateView loading={state.loading} error={state.error}>
         {data && <>
@@ -299,7 +299,7 @@ export function ZKProof() {
   const state = useLoad(api.zk, []);
   const data = state.data;
   const stability = data?.stability_result as any;
-  return <main><header className="page-header"><div><p className="eyebrow">VERIFICATION PLANE</p><h1>ZK proof boundary</h1></div></header>
+  return <main><header className="page-header"><div><p className="eyebrow">TECHNICAL EVIDENCE</p><h1>Proof boundary</h1><p className="muted">CipherMesh separates the negotiation-proof interface from the underlying proof implementation. The current acceptance profile uses deterministic proof fixtures, while the protocol schema preserves the commitments, public inputs, and verification boundaries required by a future zero-knowledge negotiation circuit.</p></div></header>
     <StateView loading={state.loading} error={state.error}>{data && <>
       <section className="mode-grid"><Metric label="Provider" value={String(data.provider).toUpperCase()} accent="violet" />
         <Metric label="Circuit" value={String(data.circuit_version)} accent="violet" /><Metric label="Model" value={String(data.model_version)} />
@@ -391,7 +391,7 @@ export function Netting({ batchId }: { batchId?: string }) {
     catch (value) { const error = value as ApiError; setMessage(`${error.code}: ${error.message}`); }
     finally { setBusy(false); }
   };
-  if (!batchId) return <main><header className="page-header"><div><p className="eyebrow">INNOVATEX P0 · OFFLINE</p><h1>Dual-Agent netting demo</h1></div></header>
+  if (!batchId) return <main><header className="page-header"><div><p className="eyebrow">LEGACY / COMPATIBILITY PATH</p><h1>Dual-Agent netting demo</h1></div></header>
     <div className="simulation-banner">SIMULATION ONLY · FIXTURE PROOF · MOCK ROUTER · NO REAL FUNDS</div>
     <section className="panel demo-start"><h2>100 BUY + 80 SELL → internal match 80 → external residual BUY 20</h2><p>Creates two independent tasks and two resource-bound approval requests. Matching does not begin until both authorised approvers act.</p>
       {message && <p className="form-error">{message}</p>}<button disabled={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create deterministic demo"}</button></section>
@@ -516,9 +516,9 @@ export function PrivacyDisclosure() {
   return <main className="privacy-page"><header className="page-header privacy-header"><div><p className="eyebrow">PRIVACY BOUNDARY</p><h1>Privacy Boundary</h1><p>What each participant can see — and when.</p></div></header>
     <section className="privacy-prototype-boundary" aria-labelledby="prototype-boundary-title">
       <p className="eyebrow">CURRENT PROTOTYPE BOUNDARY</p>
-      <h2 id="prototype-boundary-title">The coordinator currently sees principal identity, quantity and price during coordination.</h2>
+      <h2 id="prototype-boundary-title">Private Negotiation retains complete mandates locally and records only bounded public protocol artifacts.</h2>
       <div className="privacy-boundary-flags"><strong>Not private matching.</strong><strong>Not Policy ZK.</strong></div>
-      <p>Application-layer commitments are not Policy ZK. Full portfolio positions are not collected by the demo. Execution uses a Mock Router. No real funds.</p>
+      <p>The Legacy Netting compatibility path still discloses principal identity, quantity and price to its coordinator. Private Negotiation uses Fixture proofs, not a real negotiation ZK circuit. Execution uses a Mock Router. No real funds.</p>
     </section>
     <StateView loading={state.loading} error={state.error}>{data && <>
       <section className="privacy-summary" aria-label="Privacy boundary summary">

@@ -810,7 +810,8 @@ describe("CipherMesh console", () => {
 
     expect(await screen.findByRole("heading", { name: "Privacy Boundary" })).toBeInTheDocument();
     expect(screen.getByText("What each participant can see — and when.")).toBeInTheDocument();
-    expect(screen.getByText(/coordinator currently sees principal identity, quantity and price/i)).toBeInTheDocument();
+    expect(screen.getByText(/Private Negotiation retains complete mandates locally/i)).toBeInTheDocument();
+    expect(screen.getByText(/Legacy Netting compatibility path still discloses/i)).toBeInTheDocument();
     expect(screen.getByText("Not private matching.")).toBeInTheDocument();
     expect(screen.getByText("Not Policy ZK.")).toBeInTheDocument();
     expect(screen.getByText(/Execution uses a Mock Router/)).toBeInTheDocument();
@@ -884,5 +885,6 @@ describe("CipherMesh console", () => {
 
     expect(routeFromPath("/strategic")).toEqual({ page: "strategic" });
     expect(routeFromPath("/netting/batch-existing")).toEqual({ page: "netting", batchId: "batch-existing" });
+    expect(routeFromPath("/private-negotiation/session-1")).toEqual({ page: "private-negotiation", sessionId: "session-1" });
   });
 });
