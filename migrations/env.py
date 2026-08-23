@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 import src.agent_protocol.store  # noqa: F401
 import src.agent_runtime.store  # noqa: F401
+import src.private_negotiation.repository  # noqa: F401
+import src.recording  # noqa: F401
 from src.layer2_cow.db import Base
 
 

@@ -30,11 +30,12 @@ async function request<T>(
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
+      const detail = body.detail && typeof body.detail === "object" ? body.detail : body;
       throw new ApiError(
         response.status,
-        body.error_code || "HTTP_ERROR",
-        body.message || "Backend request failed",
-        Boolean(body.retryable),
+        detail.error_code || "HTTP_ERROR",
+        detail.message || "Backend request failed",
+        Boolean(detail.retryable),
       );
     }
     return body as T;
@@ -79,6 +80,24 @@ export type EvaluationBaseline = {
 };
 
 export type OverviewData = {
+  operational: {
+    profile: string;
+    runtime_status: "READY" | "RUNNING" | "WAITING" | "DEGRADED";
+    negotiation_status: "READY" | "ACTIVE" | "AGREEMENT_REACHED" | "UNAVAILABLE";
+    verification_status: "READY" | "PENDING" | "VERIFIED" | "FAILED" | "UNAVAILABLE";
+    pending_approval_count: number;
+    active_task_count: number;
+    active_session_count: number;
+    proof_provider: string;
+    router_provider: string;
+    research_provider: string;
+    chain_id: number;
+    testnet_deployment_status: string;
+    database_revision: string | null;
+    recording_generation_id: string | null;
+    audit_trail_enabled: boolean;
+    observed_at: string;
+  };
   mode: {
     profile: string;
     app_env: string;
@@ -448,6 +467,12 @@ export type PrivateNegotiationView = {
 
 export const api = {
   overview: () => request<OverviewData>("/api/overview"),
+  createRecordingTask: (idempotencyKey: string, deterministicSeed = 17) =>
+    request<Record<string, any>>("/api/recording/tasks", {
+      method: "POST",
+      body: JSON.stringify({ deterministic_seed: deterministicSeed }),
+      headers: { "Idempotency-Key": idempotencyKey },
+    }),
   createTask: (body: Record<string, unknown>) =>
     request<Record<string, any>>("/agent/tasks", {
       method: "POST",

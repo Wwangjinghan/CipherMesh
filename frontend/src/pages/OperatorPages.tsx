@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api, type CoordinationIntent, type CoordinationView, type PrivacyDisclosure as PrivacyDisclosureData } from "../api";
 import { useLoad, useTaskPolling } from "../hooks";
 import { navigate } from "../app/router";
@@ -13,24 +13,98 @@ import {
   validateDeterministicSeed,
 } from "../shared/formatters";
 
+function recordingTaskIdempotencyKey(generationId: string): string {
+  const storageKey = `ciphermesh-recording-task:${generationId}`;
+  try {
+    const existing = window.sessionStorage.getItem(storageKey);
+    if (existing) return existing;
+    const randomPart = typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const created = `recording-task-${randomPart}`;
+    window.sessionStorage.setItem(storageKey, created);
+    return created;
+  } catch {
+    return `recording-task-${generationId}`;
+  }
+}
+
 export function Overview() {
   const state = useLoad(api.overview, []);
   const data = state.data;
+  const [taskPhase, setTaskPhase] = useState<"IDLE" | "CREATING" | "RUNNING">("IDLE");
+  const [negotiationBusy, setNegotiationBusy] = useState(false);
+  const [actionError, setActionError] = useState<ApiError | null>(null);
+  const taskBusy = useRef(false);
+  const negotiationLock = useRef(false);
+  const taskIdempotencyKey = useRef<string | null>(null);
+
+  const createTask = async () => {
+    if (taskBusy.current) return;
+    const generationId = data?.operational.recording_generation_id;
+    if (!generationId) return;
+    taskBusy.current = true;
+    taskIdempotencyKey.current ||= recordingTaskIdempotencyKey(generationId);
+    setActionError(null);
+    setTaskPhase("CREATING");
+    queueMicrotask(() => setTaskPhase("RUNNING"));
+    try {
+      const task = await api.createRecordingTask(taskIdempotencyKey.current);
+      navigate(`/tasks/${task.task_id}`);
+    } catch (value) {
+      setActionError(value as ApiError);
+      setTaskPhase("IDLE");
+      taskBusy.current = false;
+    }
+  };
+
+  const openNegotiation = async () => {
+    if (negotiationLock.current) return;
+    negotiationLock.current = true;
+    setNegotiationBusy(true);
+    setActionError(null);
+    try {
+      const created = await api.createPrivateNegotiationDemo();
+      navigate(`/private-negotiation/${created.session.session_id}`);
+    } catch (value) {
+      setActionError(value as ApiError);
+      negotiationLock.current = false;
+      setNegotiationBusy(false);
+    }
+  };
+
   return (
     <main>
       <header className="page-header">
         <div><p className="eyebrow">CONTROL PLANE</p><h1>System overview</h1></div>
-        <div className="header-actions"><button className="secondary" onClick={() => navigate("/create")}>Create simulated task</button><button onClick={() => navigate("/private-negotiation")}>Open private negotiation</button></div>
+        <div className="header-actions">
+          <button className="secondary" disabled={taskPhase !== "IDLE" || !data?.operational.recording_generation_id} onClick={() => void createTask()}>{taskPhase === "IDLE" ? "Create task" : taskPhase}</button>
+          <button disabled={negotiationBusy} onClick={() => void openNegotiation()}>{negotiationBusy ? "OPENING" : "Open private negotiation"}</button>
+        </div>
       </header>
       <StateView loading={state.loading} error={state.error}>
         {data && <>
-          <div className="simulation-banner">SIMULATION ONLY · MOCK ROUTER · NO REAL FUNDS</div>
+          <div className="simulation-banner operational-banner">SYSTEM CONNECTED · BACKEND-AUTHORITATIVE · AUDIT TRAIL ENABLED</div>
+          {actionError && <p className="form-error panel">{actionError.code}: {actionError.message}</p>}
           <section className="mode-grid">
-            <Metric label="Research" value={data.mode.research_mode.toUpperCase()} />
-            <Metric label="Proof" value={data.mode.proof_provider.toUpperCase()} accent="violet" />
-            <Metric label="Router" value={data.mode.execution_router.toUpperCase()} />
-            <Metric label="Waiting approval" value={String(data.task_counts.WAITING_APPROVAL || 0)} accent="orange" />
+            <Metric label="Agent runtime" value={data.operational.runtime_status} />
+            <Metric label="Private negotiation" value={data.operational.negotiation_status.replaceAll("_", " ")} />
+            <Metric label="Verification" value={data.operational.verification_status} accent="violet" />
+            <Metric label="Pending approvals" value={String(data.operational.pending_approval_count)} accent="orange" />
           </section>
+          <details className="panel environment-details">
+            <summary>Environment details</summary>
+            <div className="net-grid">
+              <KeyValue label="Profile" value={data.operational.profile} />
+              <KeyValue label="Research provider" value={data.operational.research_provider} />
+              <KeyValue label="Proof provider" value={data.operational.proof_provider} />
+              <KeyValue label="Router provider" value={data.operational.router_provider} />
+              <KeyValue label="Chain ID" value={String(data.operational.chain_id)} />
+              <KeyValue label="Deployment" value={data.operational.testnet_deployment_status} />
+              <KeyValue label="Database revision" value={data.operational.database_revision || "UNAVAILABLE"} />
+              <KeyValue label="Recording generation" value={data.operational.recording_generation_id || "NOT INITIALIZED"} title={data.operational.recording_generation_id || undefined} />
+            </div>
+          </details>
           <section className="grid two">
             <div className="panel">
               <SectionTitle title="Component readiness" note="Sanitised backend checks" />

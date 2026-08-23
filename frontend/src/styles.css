@@ -38,6 +38,7 @@ main { max-width: 1320px; padding: 38px 44px 80px; margin: auto; }
 h1 { margin: 4px 0 0; font-size: 30px; letter-spacing: -.04em; } h2 { font-size: 16px; margin: 0; }
 .eyebrow { color: var(--cyan); font: 500 11px "IBM Plex Mono"; letter-spacing: .15em; margin: 0; }
 .simulation-banner { border: 1px solid #765324; color: #f5bd6d; background: #241b10; border-radius: 7px; padding: 10px 13px; font: 500 11px "IBM Plex Mono"; letter-spacing: .08em; margin-bottom: 18px; }
+.operational-banner { border-color: #2d626b; color: #8ee5e9; background: #0d2228; }
 .mode-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
 .metric { min-height: 96px; border: 1px solid var(--line); border-top: 2px solid var(--cyan); background: var(--panel); padding: 17px; border-radius: 8px; display: flex; flex-direction: column; justify-content: space-between; }
 .metric span { color: var(--muted); font-size: 12px; }.metric strong { font: 500 17px "IBM Plex Mono"; overflow-wrap: anywhere; }
@@ -80,6 +81,10 @@ input[aria-invalid="true"] { border-color: var(--red); }
 .intent-card { border: 1px solid var(--line); border-top: 2px solid var(--cyan); background: var(--panel); border-radius: 9px; padding: 20px; margin-bottom: 18px; }.intent-sell { border-top-color: var(--violet); }.intent-card h2 { margin-top: 5px; font: 500 18px "IBM Plex Mono"; }.approval-actions.compact { margin-top: 18px; }.netting-hero { display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 20px; border-color: #2d5f61; }.netting-hero > span { color: var(--muted); font-size: 12px; }.netting-hero > strong { font-size: 17px; line-height: 1.5; }.net-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 22px; }.netting-highlight { margin: 4px -10px; padding: 0 10px; border: 1px solid #2d5f61; border-radius: 7px; background: #0d2228; }.netting-highlight .key-value { border-bottom: 0; }.netting-highlight .key-value strong { color: #70e2e8; font-size: 18px; }.compact-timeline { max-height: 440px; overflow: auto; }.testnet-proof-panel { border-color: #315f73; }.testnet-proof-panel a { color: var(--cyan); overflow-wrap: anywhere; }.testnet-warning { margin: 0 0 14px; }
 /* Primary private-negotiation product path. Legacy netting remains isolated. */
 .header-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.environment-details { padding: 0; }
+.environment-details summary { cursor: pointer; padding: 15px 20px; color: #a9bbca; font: 600 11px "IBM Plex Mono"; letter-spacing: .05em; }
+.environment-details[open] summary { border-bottom: 1px solid var(--line); }
+.environment-details .net-grid { padding: 8px 20px 16px; }
 .negotiation-page { max-width: 1440px; }
 .negotiation-page .page-header p:last-child { color: var(--muted); max-width: 850px; line-height: 1.6; margin: 8px 0 0; }
 .negotiation-environment { border: 1px solid #315166; color: #9fd9de; background: #10212c; border-radius: 7px; padding: 10px 13px; font: 500 11px "IBM Plex Mono"; letter-spacing: .08em; margin-bottom: 18px; }

@@ -231,7 +231,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="CipherMesh engineering CLI")
     parser.add_argument(
         "--profile",
-        choices=["demo-offline", "demo-signed", "demo-real-zk", "demo-testnet", "test", "production-guarded"],
+        choices=["demo-offline", "demo-recording", "demo-signed", "demo-real-zk", "demo-testnet", "test", "production-guarded"],
         default=None,
     )
     sub = parser.add_subparsers(dest="command", required=True)
@@ -250,6 +250,10 @@ def build_parser() -> argparse.ArgumentParser:
     demo.add_argument("--proof", choices=["fixture", "ezkl"], default="fixture")
     clean = sub.add_parser("demo-clean", help="remove one explicit demo run")
     clean.add_argument("--run-id", required=True)
+    sub.add_parser(
+        "reset-recording-demo",
+        help="back up and recreate only the dedicated demo-recording database",
+    )
     sub.add_parser("zk-health", help="check the configured proof provider")
     sub.add_parser("zk-demo", help="run the approval demo with real EZKL")
     smoke = sub.add_parser("benchmark-smoke", help="run the offline smoke benchmark")
@@ -318,6 +322,13 @@ def main(argv: list[str] | None = None) -> int:
         selected_profile = selected_profile or "demo-real-zk"
     settings = load_settings(selected_profile)
     settings.apply_compatibility_environment()
+
+    if args.command == "reset-recording-demo":
+        from src.recording import reset_recording_database
+
+        root = Path(__file__).resolve().parents[1]
+        _json(reset_recording_database(settings, workspace_root=root))
+        return 0
 
     if args.command == "api":
         import uvicorn

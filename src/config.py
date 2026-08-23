@@ -27,6 +27,17 @@ PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "operator_auth_mode": "demo",
         "approval_signature_mode": "DISABLED",
     },
+    "demo-recording": {
+        "app_env": "development",
+        "database_url": "sqlite+aiosqlite:///data/ciphermesh-recording.sqlite",
+        "research_mode": "offline",
+        "proof_provider": "fixture",
+        "execution_router": "mock",
+        "simulated_funds_only": True,
+        "enable_noise_orders": False,
+        "operator_auth_mode": "demo",
+        "approval_signature_mode": "DISABLED",
+    },
     "demo-signed": {
         "app_env": "development",
         "database_url": "sqlite+aiosqlite:///.runtime/ciphermesh-signed-demo.db",

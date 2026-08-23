@@ -3,21 +3,63 @@
 from __future__ import annotations
 
 import json
+import asyncio
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from web3 import Web3
 
 from src.agent_protocol.store import ArtifactStore
 from src.agent_runtime.store import RuntimeStore
+from src.agent_runtime.api import runtime as agent_runtime
+from src.agent_protocol.errors import ProtocolError
 from src.auth import require_operator
 from src.config import load_settings
 from src.health import component_health
+from src.layer2_cow.db import init_db, schema_status
 from src.layer2_cow.lifecycle import lifecycle_by_trace
 from src.privacy.disclosure import disclosure_matrix
+from src.recording import (
+    RECORDING_PROFILE,
+    create_recording_task,
+    current_generation_id,
+    recording_counts,
+)
 
 
 router = APIRouter(prefix="/api", tags=["operator-console"])
+
+
+class RecordingTaskRequest(BaseModel):
+    deterministic_seed: int = Field(default=17, ge=0, le=2_147_483_647)
+
+
+class OperationalOverview(BaseModel):
+    profile: str
+    runtime_status: Literal["READY", "RUNNING", "WAITING", "DEGRADED"]
+    negotiation_status: Literal[
+        "READY", "ACTIVE", "AGREEMENT_REACHED", "UNAVAILABLE"
+    ]
+    verification_status: Literal[
+        "READY", "PENDING", "VERIFIED", "FAILED", "UNAVAILABLE"
+    ]
+    pending_approval_count: int
+    active_task_count: int
+    active_session_count: int
+    proof_provider: str
+    router_provider: str
+    research_provider: str
+    chain_id: int
+    testnet_deployment_status: str
+    database_revision: str | None
+    recording_generation_id: str | None
+    audit_trail_enabled: bool
+    observed_at: str
 
 
 def _evaluation_summary() -> dict:
@@ -80,21 +122,163 @@ def _evaluation_summary() -> dict:
     }
 
 
+async def _deployment_status(settings) -> str:
+    deployment_path = Path("deployments") / "11155111.json"
+    if not deployment_path.is_file():
+        return "NOT_DEPLOYED"
+    if not settings.testnet_settlement_enabled or settings.testnet_rpc_url is None:
+        return "EVIDENCE_PRESENT_UNVERIFIED"
+
+    def verify_code() -> bool:
+        web3 = Web3(Web3.HTTPProvider(
+            settings.testnet_rpc_url.get_secret_value(),
+            request_kwargs={"timeout": 10},
+        ))
+        if not web3.is_connected() or web3.eth.chain_id != 11155111:
+            return False
+        record = json.loads(deployment_path.read_text(encoding="utf-8"))
+        if record.get("chain_id") != 11155111:
+            return False
+        entries = [record.get("mock_btc"), record.get("mock_usdc"), record.get("settlement")]
+        return all(
+            isinstance(entry, dict)
+            and entry.get("code_verified") is True
+            and Web3.to_hex(Web3.keccak(web3.eth.get_code(entry["address"])))
+            == entry.get("runtime_code_hash")
+            for entry in entries
+        )
+
+    try:
+        return "DEPLOYED_VERIFIED" if await asyncio.to_thread(verify_code) else "EVIDENCE_UNVERIFIED"
+    except Exception:
+        return "EVIDENCE_UNVERIFIED"
+
+
+async def _operational_overview(settings, components: dict) -> OperationalOverview:
+    counts = await recording_counts()
+    tasks = await RuntimeStore().list_tasks(200)
+    proof_verified = False
+    for item in tasks:
+        try:
+            state = await RuntimeStore().load_state(item["task_id"])
+        except ProtocolError:
+            continue
+        proof_verified = proof_verified or bool(state.proof_receipt_ref)
+    component_failed = any(value.get("status") == "FAIL" for value in components.values())
+    if component_failed:
+        runtime_status = "DEGRADED"
+    elif counts["pending_approval_count"]:
+        runtime_status = "WAITING"
+    elif counts["active_task_count"]:
+        runtime_status = "RUNNING"
+    else:
+        runtime_status = "READY"
+    if counts["agreement_count"]:
+        negotiation_status = "AGREEMENT_REACHED"
+    elif counts["active_session_count"]:
+        negotiation_status = "ACTIVE"
+    else:
+        negotiation_status = "READY"
+    proof_component = components.get("proof_provider", {})
+    if proof_component.get("status") == "FAIL":
+        verification_status = "UNAVAILABLE"
+    elif proof_verified:
+        verification_status = "VERIFIED"
+    elif counts["active_task_count"]:
+        verification_status = "PENDING"
+    else:
+        verification_status = "READY"
+    schema = await schema_status()
+    generation = (
+        await current_generation_id(required=False)
+        if settings.profile == RECORDING_PROFILE else None
+    )
+    return OperationalOverview(
+        profile=settings.profile,
+        runtime_status=runtime_status,
+        negotiation_status=negotiation_status,
+        verification_status=verification_status,
+        pending_approval_count=counts["pending_approval_count"],
+        active_task_count=counts["active_task_count"],
+        active_session_count=counts["active_session_count"],
+        proof_provider=settings.proof_provider,
+        router_provider=settings.execution_router,
+        research_provider=settings.research_mode,
+        chain_id=settings.testnet_chain_id,
+        testnet_deployment_status=await _deployment_status(settings),
+        database_revision=schema["migration_version"],
+        recording_generation_id=generation,
+        audit_trail_enabled=True,
+        observed_at=datetime.now(ZoneInfo("Asia/Singapore")).isoformat(),
+    )
+
+
+@router.get("/overview/status", response_model=OperationalOverview)
+async def overview_status(_operator: str = Depends(require_operator)):
+    await init_db()
+    settings = load_settings()
+    components = await component_health(settings)
+    return await _operational_overview(settings, components)
+
+
 @router.get("/overview")
 async def overview(_operator: str = Depends(require_operator)):
+    await init_db()
     settings = load_settings()
     tasks = await RuntimeStore().list_tasks(100)
     counts: dict[str, int] = defaultdict(int)
     for task in tasks:
         counts[task["status"]] += 1
+    components = await component_health(settings)
     return {
+        "operational": (await _operational_overview(settings, components)).model_dump(),
         "mode": settings.public_summary(),
-        "components": await component_health(settings),
+        "components": components,
         "task_counts": dict(counts),
         "recent_tasks": tasks[:10],
         "evaluation": _evaluation_summary(),
         "simulation_only": True,
     }
+
+
+@router.post("/recording/tasks")
+async def create_task_for_recording(
+    request: RecordingTaskRequest,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=200),
+    _operator: str = Depends(require_operator),
+):
+    await init_db()
+    settings = load_settings()
+    if settings.profile != RECORDING_PROFILE:
+        raise HTTPException(status_code=409, detail={
+            "error_code": "RECORDING_PROFILE_REQUIRED",
+            "message": "demo-recording profile is required",
+        })
+    payload = {
+        "symbol": "BTC/USDT",
+        "scenario": "BUY",
+        "risk_cap": 0.1,
+        "execute": True,
+        "max_steps": 32,
+        "tool_budget": 20,
+        "token_budget": 0,
+        "max_replans": 3,
+        "deterministic_seed": request.deterministic_seed,
+    }
+    try:
+        return await create_recording_task(
+            idempotency_key=idempotency_key,
+            payload=payload,
+            creator=agent_runtime.create_task,
+        )
+    except ProtocolError as exc:
+        status = 409 if exc.code in {
+            "IDEMPOTENCY_KEY_CONFLICT", "RECORDING_NOT_INITIALIZED",
+        } else 400
+        raise HTTPException(status_code=status, detail={
+            "error_code": exc.code,
+            "message": exc.message,
+        }) from exc
 
 
 @router.get("/tasks/{task_id}/detail")

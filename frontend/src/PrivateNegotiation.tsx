@@ -110,7 +110,7 @@ export function PrivateNegotiation({ sessionId }: { sessionId?: string }) {
           <button disabled={busy || data.residual.version > 0} onClick={() => void residualAction("CARRY_FORWARD")}>Carry Forward</button>
           <button className="danger" disabled={busy || data.residual.version > 0} onClick={() => void residualAction("CANCEL")}>Cancel</button>
         </div>
-        <div className="net-grid"><KeyValue label="Residual owner" value={data.residual.owner_agent_id} /><KeyValue label="Automatic jobs" value="0" /><KeyValue label="Explicit jobs" value={String(data.execution_jobs.length)} /><KeyValue label="Agreement 80" value={data.settlement?.status || "UNCHANGED"} /></div>
+        <div className="net-grid"><KeyValue label="Residual owner" value={data.residual.owner_agent_id} /><KeyValue label="Automatic jobs" value={String(data.execution_jobs.filter((job) => job.source !== "EXPLICIT_RESIDUAL_ACTION").length)} /><KeyValue label="Explicit jobs" value={String(data.execution_jobs.filter((job) => job.source === "EXPLICIT_RESIDUAL_ACTION").length)} /><KeyValue label="Agreement 80" value={data.settlement?.status || "UNCHANGED"} /></div>
         {data.execution_jobs.length > 0 && <div className="negotiation-execution-evidence" role="region" aria-label="Residual execution evidence"><KeyValue label="Execution adapter" value={data.execution_jobs.every((job) => job.router_mode === "MOCK") ? "MOCK" : "UNAVAILABLE"} /><KeyValue label="Environment" value="TEST" /><KeyValue label="External job" value={String(data.execution_jobs.length)} /><KeyValue label="Agreement finality" value={data.settlement?.status === "SETTLED" ? "PRESERVED" : "PENDING"} /></div>}
       </section>}
 

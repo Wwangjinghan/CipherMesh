@@ -6,6 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.layer2_cow.db import get_session
+from src.config import load_settings
+from src.agent_protocol.errors import ProtocolError
+from src.recording import RECORDING_PROFILE, current_generation_id
 
 from .domain import NegotiationError
 from .fixtures import create_demo, demo_fixture_id
@@ -48,12 +51,25 @@ async def demo(
     protocol: PrivateNegotiationService = Depends(service),
 ):
     try:
+        settings = load_settings()
+        generation_id = (
+            await current_generation_id()
+            if settings.profile == RECORDING_PROFILE else None
+        )
         return await create_demo(
             protocol,
-            fixture_id=demo_fixture_id(request.deterministic_seed),
+            fixture_id=demo_fixture_id(
+                request.deterministic_seed,
+                generation_id=generation_id,
+            ),
         )
     except NegotiationError as exc:
         _raise(exc)
+    except ProtocolError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"error_code": exc.code, "message": exc.message},
+        ) from exc
 
 
 @router.post("/api/negotiations/sessions")

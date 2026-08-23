@@ -18,6 +18,24 @@ import appShellSource from "./app/AppShell.tsx?raw";
 import operatorPagesSource from "./pages/OperatorPages.tsx?raw";
 
 const overview = {
+  operational: {
+    profile: "demo-recording",
+    runtime_status: "READY",
+    negotiation_status: "READY",
+    verification_status: "READY",
+    pending_approval_count: 0,
+    active_task_count: 0,
+    active_session_count: 0,
+    proof_provider: "fixture",
+    router_provider: "mock",
+    research_provider: "offline",
+    chain_id: 11155111,
+    testnet_deployment_status: "NOT_DEPLOYED",
+    database_revision: "0006_recording_mode",
+    recording_generation_id: "generation-123",
+    audit_trail_enabled: true,
+    observed_at: "2026-08-23T12:00:00+08:00",
+  },
   mode: { profile: "demo-offline", app_env: "development", research_mode: "offline", proof_provider: "fixture", execution_router: "mock", simulated_funds_only: true },
   components: { database: { status: "PASS", message: "schema available", details: {} } },
   task_counts: { WAITING_APPROVAL: 1 },
@@ -165,6 +183,7 @@ describe("CipherMesh console", () => {
   });
   beforeEach(() => {
     window.history.replaceState({}, "", "/");
+    window.sessionStorage.clear();
     vi.stubGlobal("scrollTo", vi.fn());
     vi.stubGlobal("fetch", vi.fn(() => response(overview)));
   });
@@ -174,11 +193,16 @@ describe("CipherMesh console", () => {
     vi.unstubAllGlobals();
   });
 
-  it("loads Overview from the backend and marks simulation mode", async () => {
+  it("loads backend-authoritative operational state with truthful evidence", async () => {
     render(<App />);
     expect(await screen.findByText("System overview")).toBeInTheDocument();
-    expect(screen.getByText(/SIMULATION ONLY/)).toBeInTheDocument();
-    expect(screen.getByText("FIXTURE")).toBeInTheDocument();
+    expect(screen.getByText(/BACKEND-AUTHORITATIVE/)).toBeInTheDocument();
+    expect(screen.getAllByText("READY")).toHaveLength(3);
+    expect(screen.getByText("0")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Environment details"));
+    expect(screen.getByText("fixture")).toBeInTheDocument();
+    expect(screen.getByText("NOT_DEPLOYED")).toBeInTheDocument();
+    expect(screen.queryByText(/REAL ZK|ONCHAIN VERIFIED|LIVE FUNDS/)).not.toBeInTheDocument();
   });
 
   it("shows Disconnected instead of fabricating healthy data", async () => {
@@ -193,12 +217,47 @@ describe("CipherMesh console", () => {
       .mockImplementationOnce(() => response({ task_id: "task-123" }));
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-    fireEvent.click(await screen.findByText("Create simulated task"));
-    fireEvent.click(screen.getByText("Create isolated task"));
+    await screen.findByText("System overview");
+    const actions = document.querySelector(".header-actions");
+    expect(actions).not.toBeNull();
+    fireEvent.click(within(actions as HTMLElement).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(window.location.pathname).toBe("/tasks/task-123"));
     const request = fetchMock.mock.calls[1][1] as RequestInit;
     expect(request.method).toBe("POST");
+    expect((request.headers as Record<string, string>)["Idempotency-Key"]).toMatch(/^recording-task-/);
     expect(String(request.body)).not.toContain("private_key");
+  });
+
+  it("prevents a double click from creating a duplicate recording task", async () => {
+    let resolveTask!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => { resolveTask = resolve; });
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => response(overview))
+      .mockImplementationOnce(() => pending);
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    await screen.findByText("System overview");
+    const actions = document.querySelector(".header-actions");
+    expect(actions).not.toBeNull();
+    const button = within(actions as HTMLElement).getByRole("button", { name: "Create task" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    resolveTask(new Response(JSON.stringify({ task_id: "backend-generated-task" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }));
+    await waitFor(() => expect(window.location.pathname).toBe("/tasks/backend-generated-task"));
+  });
+
+  it("opens the backend session returned for private negotiation", async () => {
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => response(overview))
+      .mockImplementationOnce(() => response({ session: { session_id: "fresh-session-id" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    fireEvent.click(await screen.findByText("Open private negotiation"));
+    await waitFor(() => expect(window.location.pathname).toBe("/private-negotiation/fresh-session-id"));
   });
 
   it("defaults the editable deterministic seed to 17", async () => {

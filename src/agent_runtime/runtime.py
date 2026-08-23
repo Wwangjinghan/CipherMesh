@@ -113,6 +113,8 @@ class DynamicAgentRuntime:
         required_approver_id: str = "test-operator",
         coordination_batch_id: str | None = None,
         order_limit_price: float | None = None,
+        task_id: str | None = None,
+        trace_id: str | None = None,
     ) -> CipherMeshState:
         await init_db()
         # ``random_seed`` remains a direct-call compatibility alias. New API
@@ -120,7 +122,13 @@ class DynamicAgentRuntime:
         if random_seed is not None:
             deterministic_seed = random_seed
         agents = manifests()
+        identity = {}
+        if task_id is not None:
+            identity["task_id"] = task_id
+        if trace_id is not None:
+            identity["trace_id"] = trace_id
         task = TaskSpec(
+            **identity,
             objective=f"Dynamically evaluate bounded {symbol} trade",
             market="spot", symbol=symbol,
             allowed_agents={m.agent_id for m in agents.values()},

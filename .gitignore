@@ -53,6 +53,7 @@ experiments/ezkl/results/*
 !experiments/ezkl/results/stability_summary.json
 *.db-journal
 *.sqlite
+*.sqlite-*
 *.sqlite3
 
 # EZKL / PyTorch generated artifacts

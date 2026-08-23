@@ -114,12 +114,12 @@ def test_initial_migration_upgrade_constraints_and_disposable_downgrade(tmp_path
             for row in connection.execute("PRAGMA index_list(processed_intents)")
         }
     assert set(Base.metadata.tables).issubset(tables)
-    assert version == "0005_private_negotiation"
+    assert version == "0006_recording_mode"
     assert {
         "sqlite_autoindex_processed_intents_2",
         "sqlite_autoindex_processed_intents_3",
     }.intersection(indexes)
-    assert _alembic(database, "current").stdout.strip().startswith("0005_private_negotiation")
+    assert _alembic(database, "current").stdout.strip().startswith("0006_recording_mode")
     _alembic(database, "downgrade", "base")
     with sqlite3.connect(database) as connection:
         remaining = {
@@ -131,7 +131,7 @@ def test_initial_migration_upgrade_constraints_and_disposable_downgrade(tmp_path
     assert not set(Base.metadata.tables).intersection(remaining)
 
 
-def test_previous_testnet_head_upgrades_to_private_negotiation(tmp_path):
+def test_previous_testnet_head_upgrades_through_recording_mode(tmp_path):
     database = tmp_path / "previous-head.db"
     _alembic(database, "upgrade", "0004_testnet_settlement")
     _alembic(database, "upgrade", "head")
@@ -145,12 +145,14 @@ def test_previous_testnet_head_upgrades_to_private_negotiation(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-    assert version == "0005_private_negotiation"
+    assert version == "0006_recording_mode"
     assert {
         "negotiation_sessions",
         "agreement_artifacts",
         "residual_positions",
         "residual_action_requests",
+        "recording_state",
+        "recording_requests",
     }.issubset(tables)
 
 

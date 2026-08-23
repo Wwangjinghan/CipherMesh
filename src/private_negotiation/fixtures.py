@@ -38,10 +38,11 @@ _BOOTSTRAP_LOCKS: dict[str, threading.Lock] = {}
 _BOOTSTRAP_LOCKS_GUARD = threading.Lock()
 
 
-def demo_fixture_id(deterministic_seed: int) -> str:
+def demo_fixture_id(deterministic_seed: int, *, generation_id: str | None = None) -> str:
     """Stable v1 bootstrap idempotency key for the deterministic demo."""
 
-    return f"seed-{deterministic_seed}"
+    prefix = f"recording-{generation_id}-" if generation_id else ""
+    return f"{prefix}seed-{deterministic_seed}"
 
 
 def _bootstrap_lock(fixture_id: str) -> threading.Lock:

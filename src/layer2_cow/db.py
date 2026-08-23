@@ -327,7 +327,7 @@ Index("ix_audit_settlement", AuditRow.__table__.c.settlement_id)
 
 _engine:  AsyncEngine | None = None
 _Session: async_sessionmaker[AsyncSession] | None = None
-MIGRATION_HEAD = "0005_private_negotiation"
+MIGRATION_HEAD = "0006_recording_mode"
 
 
 def _db_url() -> str:
@@ -342,6 +342,7 @@ def _register_all_models() -> None:
     import src.agent_protocol.store  # noqa: F401
     import src.agent_runtime.store  # noqa: F401
     import src.private_negotiation.repository  # noqa: F401
+    import src.recording  # noqa: F401
 
 
 async def schema_status() -> dict[str, Any]:
