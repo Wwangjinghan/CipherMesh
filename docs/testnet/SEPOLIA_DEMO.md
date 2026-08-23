@@ -24,8 +24,9 @@ fact, and exact four-party token deltas have all been reconciled.
 
 ```powershell
 Set-Location contracts
-npm install
+npm ci
 npm test
+npm run test:deployment
 
 Set-Location ..
 pytest tests/test_testnet_settlement.py -q -p no:cacheprovider
@@ -41,12 +42,29 @@ deployment evidence.
 Select `CIPHERMESH_PROFILE=demo-testnet` and provide all variables documented in
 `config/profiles/demo-testnet.env`. Private keys stay in the local process:
 
+- `TESTNET_DEPLOYER_PRIVATE_KEY` is read only by the deployment script.
 - `TESTNET_BUYER_PRIVATE_KEY` and `TESTNET_SELLER_PRIVATE_KEY` are read only by
-  `python -m src.testnet.cli sign`.
+  the deployment script for token approval and by
+  `python -m src.testnet.cli sign` for the matching role.
 - `TESTNET_SUBMITTER_PRIVATE_KEY` is read only by the adapter when explicitly
   submitting.
 - no private-key field exists in the API, ORM, frontend, fixture, or deployment
-  record.
+record.
+
+The deployment command is:
+
+```powershell
+Set-Location contracts
+npm run deploy:sepolia
+```
+
+It requires four role-specific private keys and their separately configured
+public addresses. Every derived address must match its configured address. The
+script refuses non-Sepolia RPCs, underfunded roles, and a dirty source tree. It
+never transfers ETH between roles. Existing deployment entries are reused only
+after `eth_getCode` and the recorded runtime-code digest agree. A pending
+transaction journal prevents an RPC timeout from causing an immediate second
+deployment broadcast.
 
 CLI operations:
 
@@ -64,9 +82,11 @@ mock on-chain success.
 
 ## Deployment evidence
 
-`deployments/11155111.json` is created only from genuine receipts. It must
-contain deployed addresses, deployment hashes, a successful internal-80 DvP
-hash, block/time/log index, plan digest, before/after balances, Git SHA, and
-Etherscan links. If any required environment or funded test account is absent,
-the correct result is `TESTNET_DEPLOYMENT_BLOCKED`; no placeholder file is
-created.
+`deployments/11155111.json` is created only from genuine deployment and token
+approval receipts. It contains the three deployed addresses and transactions,
+public role addresses, compiler configuration, source Git SHA, code digests,
+and initialized balances/allowances. The later `prepare/sign/submit/verify`
+flow supplies the settlement transaction, event, plan digest, and balance
+reconciliation evidence. If any required environment or funded test account is
+absent, the correct result is `TESTNET_DEPLOYMENT_BLOCKED`; no placeholder file
+is created.

@@ -16,6 +16,8 @@ const input = {
   settings: {
     optimizer: { enabled: true, runs: 200 },
     viaIR: true,
+    evmVersion: "prague",
+    metadata: { bytecodeHash: "ipfs", appendCBOR: true },
     outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
   },
 };

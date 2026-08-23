@@ -6,6 +6,7 @@
   "scripts": {
     "compile": "node scripts/compile.mjs",
     "deploy:sepolia": "npm run compile && node scripts/deploy-sepolia.mjs",
+    "test:deployment": "node --test test/deployment-script.testcase.mjs",
     "test": "npm run compile && node --test test/*.test.mjs"
   },
   "dependencies": {
