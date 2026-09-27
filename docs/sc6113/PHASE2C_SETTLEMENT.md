@@ -2,10 +2,11 @@
 
 Status: local-EVM implementation on the isolated SC6113 branch. This is a
 course-testnet prototype, not an audited or deployed contract. The protocol
-schema includes two minimal Phase 2C amendments recorded in
-[`PHASE2B_PROTOCOL.md`](PHASE2B_PROTOCOL.md): `IntentCheckV2.policyHash` and
-`BatchPermitV2.verifierEpoch`. The canonical digest vector was regenerated and
-the TypeScript/Python/Solidity vector suites remain the encoding authority.
+schema includes the Phase 2C amendments `IntentCheckV2.policyHash` and
+`BatchPermitV2.verifierEpoch`, plus the Phase 3A addition
+`BatchPermitV2.policyHash`; see [`PHASE2B_PROTOCOL.md`](PHASE2B_PROTOCOL.md).
+The canonical digest vector was regenerated and TypeScript/Python/Solidity
+vector suites remain the encoding authority.
 
 ## Implemented boundary
 
@@ -42,8 +43,8 @@ The EIP-712 domain is `CipherMeshSC6113`, version `2`, runtime `chainId` and
 chain/contract. Users sign the complete `IntentV2` terms before the service
 accepts an order and separately sign `UserAllocationApprovalV2` after the
 batch and their exact aggregate fill allocation are fixed. The service signs
-`BatchPermitV2` over `batchHash`, proof/check roots, its nonce, issue/deadline,
-and current verifier epoch. The contract recomputes intent digests, evidence
+`BatchPermitV2` over `batchHash`, proof/check roots, configured service policy
+bundle hash, its nonce, issue/deadline, and current verifier epoch. The contract recomputes intent digests, evidence
 and check leaf roots, fill root, batch hash and per-wallet allocation roots;
 all submitted rows must match those commitments.
 

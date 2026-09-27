@@ -35,7 +35,7 @@ contract CipherMeshBatchSettlementV2 is EIP712, ReentrancyGuard, Ownable {
         "UserAllocationApprovalV2(bytes32 batchHash,address owner,bytes32 allocationDigest,uint8 side,uint256 baseDebitAtoms,uint256 baseCreditAtoms,uint256 quoteDebitAtoms,uint256 quoteCreditAtoms,uint256 maxPayAtoms,uint256 minReceiveAtoms,uint256 nonce,uint256 deadline)"
     );
     bytes32 public constant PERMIT_TYPEHASH = keccak256(
-        "BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 verifierEpoch,uint256 permitNonce,uint256 issuedAt,uint256 deadline)"
+        "BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,bytes32 policyHash,uint256 verifierEpoch,uint256 permitNonce,uint256 issuedAt,uint256 deadline)"
     );
     bytes32 public constant PROOF_EVIDENCE_TYPEHASH = keccak256(
         "ProofEvidenceV2(bytes32 intentId,bytes32 proofDigest,bytes32 manifestDigest,bytes32 circuitVersionHash,bytes32 modelVersionHash,bytes32 publicInstancesDigest,uint8 signal,bytes32 verifierBuildHash,bytes32 verificationRecordDigest,uint64 verifiedAt,uint64 expiresAt)"
@@ -134,6 +134,7 @@ contract CipherMeshBatchSettlementV2 is EIP712, ReentrancyGuard, Ownable {
         bytes32 batchHash;
         bytes32 proofEvidenceRoot;
         bytes32 intentCheckRoot;
+        bytes32 policyHash;
         uint256 verifierEpoch;
         uint256 permitNonce;
         uint256 issuedAt;
@@ -433,7 +434,7 @@ contract CipherMeshBatchSettlementV2 is EIP712, ReentrancyGuard, Ownable {
     }
 
     function _validatePermit(bytes32 batchHash_, BatchV2 calldata batch, BatchPermitV2 calldata permit, bytes calldata signature) private view {
-        if (verifierSigner == address(0) || permit.verifierEpoch != verifierEpoch || permit.batchHash != batchHash_ || permit.proofEvidenceRoot != batch.proofEvidenceRoot || permit.intentCheckRoot != batch.intentCheckRoot) revert InvalidPermit();
+        if (verifierSigner == address(0) || permit.policyHash == bytes32(0) || permit.verifierEpoch != verifierEpoch || permit.batchHash != batchHash_ || permit.proofEvidenceRoot != batch.proofEvidenceRoot || permit.intentCheckRoot != batch.intentCheckRoot) revert InvalidPermit();
         if (permit.issuedAt > block.timestamp || block.timestamp >= permit.deadline || permit.deadline < batch.deadline || permit.deadline > batch.deadline + MAX_PERMIT_GRACE || usedPermitNonce[verifierSigner][permit.permitNonce]) revert NonceUnavailable();
         if (ECDSA.recover(_hashTypedDataV4(_permitStructHash(permit)), signature) != verifierSigner) revert UnauthorizedSignature();
     }
@@ -491,7 +492,7 @@ contract CipherMeshBatchSettlementV2 is EIP712, ReentrancyGuard, Ownable {
     }
 
     function _permitStructHash(BatchPermitV2 calldata permit) private pure returns (bytes32) {
-        return keccak256(abi.encode(PERMIT_TYPEHASH, permit.batchHash, permit.proofEvidenceRoot, permit.intentCheckRoot, permit.verifierEpoch, permit.permitNonce, permit.issuedAt, permit.deadline));
+        return keccak256(abi.encode(PERMIT_TYPEHASH, permit.batchHash, permit.proofEvidenceRoot, permit.intentCheckRoot, permit.policyHash, permit.verifierEpoch, permit.permitNonce, permit.issuedAt, permit.deadline));
     }
 
     function _root(bytes32[] memory leaves) private pure returns (bytes32) {

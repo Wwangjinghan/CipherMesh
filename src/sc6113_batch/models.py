@@ -106,6 +106,7 @@ class BatchPermitV2:
     batch_hash: str
     proof_evidence_root: str
     intent_check_root: str
+    policy_hash: str
     verifier_epoch: int
     permit_nonce: int
     issued_at: int

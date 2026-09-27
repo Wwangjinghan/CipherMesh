@@ -31,7 +31,7 @@ const types = {
   ],
   BatchPermitV2: [
     ["batchHash", "bytes32"], ["proofEvidenceRoot", "bytes32"], ["intentCheckRoot", "bytes32"],
-    ["verifierEpoch", "uint256"], ["permitNonce", "uint256"], ["issuedAt", "uint256"], ["deadline", "uint256"],
+    ["policyHash", "bytes32"], ["verifierEpoch", "uint256"], ["permitNonce", "uint256"], ["issuedAt", "uint256"], ["deadline", "uint256"],
   ],
 };
 const valueByType = {

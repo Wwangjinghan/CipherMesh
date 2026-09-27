@@ -31,7 +31,7 @@ The four gates are separate objects, not aliases:
 | `FillV2` | `batchId`, sequential `fillIndex`, `buyIntentId`, `sellIntentId`, `quantityBaseAtoms`, `priceQuoteAtomsPerBaseAtom`, exact `quoteAmountAtoms`; leaf is `keccak256(abi.encode(FILL_TYPEHASH,...))`; list is sorted by `fillIndex`, root is `keccak256(abi.encode(bytes32[] leafHashes))` | Matcher output only. Per-fill identities and amounts are committed by the batch root. |
 | `BatchV2` | `batchId`, `pairId`, token addresses, clearing price, base total, `fillsHash`, `intentRoot`, `proofEvidenceRoot`, `intentCheckRoot`, deadline, matcher-version hash; EIP-712 `BatchV2` struct hash | Commits the final match, the user's signed order terms and both service-generated evidence collections. Intent/evidence/check roots use sorted `intentId` order and leaves below; no JSON serialization is signed. |
 | `UserAllocationApprovalV2` | `batchHash`, owner, that owner's sorted-fill allocation digest, side, base/quote debits and credits, generic `maxPayAtoms`/`minReceiveAtoms`, wallet allocation nonce and deadline; EIP-712 struct hash | Each participant separately authorizes the actual batch-specific transfer amounts and a lower/upper bound in that side's pay/receive token. One active intent per wallet per pair per batch keeps side and bounds unambiguous in this course version. |
-| `BatchPermitV2` | `batchHash`, evidence root, check root, `verifierEpoch`, service permit nonce, issue time and short deadline; EIP-712 struct hash | Current verifier service key says it completed the off-chain real-proof verification and application checks for this exact batch. The contract verifies the service signature and current epoch, **not** EZKL. |
+| `BatchPermitV2` | `batchHash`, evidence root, check root, configured service policy-bundle `policyHash`, `verifierEpoch`, service permit nonce, issue time and short deadline; EIP-712 struct hash | Current verifier service key says it completed the off-chain real-proof verification and application checks for this exact batch under this service policy bundle. The contract verifies the service signature and current epoch, **not** EZKL. The permit policy hash is the server policy bundle identity; per-intent user policy hashes remain in IntentV2/IntentCheckV2 and the check root. |
 | `Settlement` / `ExecutionReceipt` | Settlement intent is `batchHash`; on-chain receipt records chain, contract, tx/block/log, batch hash, event fill root and reconciliation status | A transaction receipt becomes success only after event and expected token deltas reconcile. The old `ExecutionReceiptRow` remains Mock Router evidence, not an EVM receipt. |
 
 ### Canonical IDs, domain and signatures
@@ -45,6 +45,7 @@ The four gates are separate objects, not aliases:
 - Service stores all proof/evidence/check records and signs roots only after deterministic re-computation. `ProofEvidence` and `IntentCheck` leaves are ABI encoded with their declared type hashes, never JSON hashes. A user signature does not assert EZKL correctness; a service permit is a trusted service attestation.
 - **Phase 2C protocol amendment:** `BatchPermitV2.verifierEpoch` starts at 1 and is incremented whenever the owner rotates or revokes the verifier signer. The contract accepts only the current epoch, so an unexpired permit signed under a prior service configuration cannot become valid again if that key is later restored. This is included in the EIP-712 struct and test vector below.
 - **Phase 2C protocol amendment:** `IntentCheckV2` also includes the user's signed `policyHash`, in addition to the verifier's `policyVersionHash`. This lets the contract verify that the service's application-check leaf refers to the exact policy identifier committed by the wallet's IntentV2. It still does not prove that the policy computation was honest; that claim remains covered only by the service permit trust boundary.
+- **Phase 3A protocol amendment:** `BatchPermitV2.policyHash` commits to the service-configured policy bundle used for all application checks in the batch. It is distinct from per-intent `policyHash` and `IntentCheckV2.policyHash`; the signed `intentCheckRoot` commits to each per-intent value. The contract checks the service signature over this bundle identifier but does not execute the policy. This field was added before implementing the permit signer and the cross-language vector/signature were regenerated.
 
 Exact EIP-712 type strings (field order is normative):
 
@@ -53,7 +54,7 @@ IntentV2(bytes32 intentId,address owner,bytes32 pairId,address baseToken,address
 FillV2(bytes32 batchId,uint256 fillIndex,bytes32 buyIntentId,bytes32 sellIntentId,uint256 quantityBaseAtoms,uint256 priceQuoteAtomsPerBaseAtom,uint256 quoteAmountAtoms)
 BatchV2(bytes32 batchId,bytes32 pairId,address baseToken,address quoteToken,uint256 clearingPriceQuoteAtomsPerBaseAtom,uint256 totalBaseAtoms,bytes32 fillsHash,bytes32 intentRoot,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 deadline,bytes32 matcherVersion)
 UserAllocationApprovalV2(bytes32 batchHash,address owner,bytes32 allocationDigest,uint8 side,uint256 baseDebitAtoms,uint256 baseCreditAtoms,uint256 quoteDebitAtoms,uint256 quoteCreditAtoms,uint256 maxPayAtoms,uint256 minReceiveAtoms,uint256 nonce,uint256 deadline)
-BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 verifierEpoch,uint256 permitNonce,uint256 issuedAt,uint256 deadline)
+BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,bytes32 policyHash,uint256 verifierEpoch,uint256 permitNonce,uint256 issuedAt,uint256 deadline)
 ```
 
 Exact non-EIP-712 leaf schemas are fixed as follows. Their leaf digest is
@@ -119,7 +120,7 @@ digests are:
 | `IntentV2` (Alice) | `0xe00aa03c737616120546170ac05b095944310a064161dc5dda6af6706be7df2f` |
 | `BatchV2` | `0x226857f2368623411e448cfbdf22412bb290e99b010082e4c784ec19effb2fc8` |
 | `UserAllocationApprovalV2` (Alice) | `0x8fa8d713a54fb7c5d8d42064fe525cbe57dbe6409bc7b10f8338f6ed2b3b069b` |
-| `BatchPermitV2` | `0x6c8a3235a88080314de637cc5f4b028d3971fc758e1746ba92bd7254afa44b39` |
+| `BatchPermitV2` | `0x2e3d3bdf3ce4b2824c62059f4fb1fb96ce1515bf0808b9824e8eaed909f82b77` |
 
 The successful synthetic three-wallet vector commits `intentRoot=0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1`, fill root `0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a`, evidence root `0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a`, and check root `0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001`. Its proof records are explicitly synthetic digest fixtures and must never be shown as real EZKL evidence.
 

@@ -22,7 +22,7 @@ const schemas = {
   FillV2: [["batchId", "bytes32"], ["fillIndex", "uint256"], ["buyIntentId", "bytes32"], ["sellIntentId", "bytes32"], ["quantityBaseAtoms", "uint256"], ["priceQuoteAtomsPerBaseAtom", "uint256"], ["quoteAmountAtoms", "uint256"]],
   BatchV2: [["batchId", "bytes32"], ["pairId", "bytes32"], ["baseToken", "address"], ["quoteToken", "address"], ["clearingPriceQuoteAtomsPerBaseAtom", "uint256"], ["totalBaseAtoms", "uint256"], ["fillsHash", "bytes32"], ["intentRoot", "bytes32"], ["proofEvidenceRoot", "bytes32"], ["intentCheckRoot", "bytes32"], ["deadline", "uint256"], ["matcherVersion", "bytes32"]],
   UserAllocationApprovalV2: [["batchHash", "bytes32"], ["owner", "address"], ["allocationDigest", "bytes32"], ["side", "uint8"], ["baseDebitAtoms", "uint256"], ["baseCreditAtoms", "uint256"], ["quoteDebitAtoms", "uint256"], ["quoteCreditAtoms", "uint256"], ["maxPayAtoms", "uint256"], ["minReceiveAtoms", "uint256"], ["nonce", "uint256"], ["deadline", "uint256"]],
-  BatchPermitV2: [["batchHash", "bytes32"], ["proofEvidenceRoot", "bytes32"], ["intentCheckRoot", "bytes32"], ["verifierEpoch", "uint256"], ["permitNonce", "uint256"], ["issuedAt", "uint256"], ["deadline", "uint256"]],
+  BatchPermitV2: [["batchHash", "bytes32"], ["proofEvidenceRoot", "bytes32"], ["intentCheckRoot", "bytes32"], ["policyHash", "bytes32"], ["verifierEpoch", "uint256"], ["permitNonce", "uint256"], ["issuedAt", "uint256"], ["deadline", "uint256"]],
 };
 const typed = Object.fromEntries(Object.entries(schemas).map(([name, fields]) => [name, fields.map(([field, type]) => ({ name: field, type }))]));
 const LEAF_TYPES = {
@@ -123,7 +123,7 @@ async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingP
       maxPayAtoms: s.maxPayAtoms, minReceiveAtoms: s.minReceiveAtoms, nonce: 71n + BigInt(i), deadline: batchDeadline + 120n };
   });
   const allocationSignatures = await Promise.all(allocations.map((a, i) => specs[i].key.signTypedData(domain, { UserAllocationApprovalV2: typed.UserAllocationApprovalV2 }, a)));
-  const permit = { batchHash, proofEvidenceRoot: batch.proofEvidenceRoot, intentCheckRoot: batch.intentCheckRoot,
+  const permit = { batchHash, proofEvidenceRoot: batch.proofEvidenceRoot, intentCheckRoot: batch.intentCheckRoot, policyHash: hashText("policy:buy-signal"),
     verifierEpoch: await settlement.verifierEpoch(), permitNonce: 901n, issuedAt: now, deadline: batchDeadline + 120n };
   const serviceSignature = await serviceKey.signTypedData(domain, { BatchPermitV2: typed.BatchPermitV2 }, permit);
   const args = [batch, intentRows, intentSignatures, evidence, checks, fills, allocations, allocationSignatures, permit, serviceSignature];
