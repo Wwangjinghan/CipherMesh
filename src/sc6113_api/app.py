@@ -68,5 +68,3 @@ def main() -> None:
     logging.basicConfig(level=os.getenv("SC6113_LOG_LEVEL", "INFO"))
     app = create_app()
     app.run(host=os.getenv("SC6113_BIND_HOST", "127.0.0.1"), port=int(os.getenv("SC6113_PORT", "5080")), debug=False)
-
-\n

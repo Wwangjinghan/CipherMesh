@@ -187,6 +187,60 @@ def test_real_valid_sell_signal_mismatched_with_buyer_intent_is_rejected(real_ba
     assert "serviceSignature" not in response.json
 
 
+@pytest.mark.parametrize(("field", "value", "expected"), [
+    ("quantityBaseAtoms", 0, "INTENT_TERMS_INVALID"),
+    ("limitPriceQuoteAtomsPerBaseAtom", 0, "INTENT_TERMS_INVALID"),
+    ("deadline", 1, "INTENT_EXPIRED_OR_DEADLINE_INVALID"),
+    ("baseToken", "0x4000000000000000000000000000000000000004", "TOKEN_NOT_ALLOWED"),
+    ("policyHash", "0x" + "99" * 32, "INTENT_POLICY_NOT_ALLOWED"),
+])
+def test_signed_intent_policy_and_term_failures_do_not_issue_permits(real_batch, field, value, expected):
+    altered = json.loads(json.dumps(real_batch["intents"]))
+    altered[0]["intent"][field] = value
+    altered[0]["signature"] = "0x" + Account.sign_message(
+        _typed_message("IntentV2", altered[0]["intent"], real_batch["cfg"].chain_id,
+                       real_batch["cfg"].settlement_contract),
+        real_batch["wallets"][0].key,
+    ).signature.hex()
+    response = real_batch["app"].test_client().post("/api/sc6113/batches/prepare", json={
+        "idempotencyKey": f"bad-{field.lower()}-0001", "intents": altered,
+    })
+    assert response.status_code == 422
+    assert response.json["errorCode"] == expected
+    assert "serviceSignature" not in response.json
+
+
+def test_chain_cancelled_nonce_is_rejected_before_permit(real_batch):
+    wallet = real_batch["wallets"][0]
+    w3, contract = real_batch["w3"], real_batch["contract"]
+    nonce = 9001
+    fund = w3.eth.send_transaction({"from": w3.eth.accounts[0], "to": wallet.address, "value": 10**17})
+    w3.eth.wait_for_transaction_receipt(fund)
+    tx_count = w3.eth.get_transaction_count(wallet.address)
+    cancel_tx = contract.functions.cancelIntentNonce(nonce).build_transaction({
+        "from": wallet.address, "nonce": tx_count, "chainId": w3.eth.chain_id,
+        "gas": 150_000, "gasPrice": w3.eth.gas_price,
+    })
+    signed_cancel = Account.sign_transaction(cancel_tx, wallet.key)
+    cancel_hash = w3.eth.send_raw_transaction(signed_cancel.raw_transaction)
+    assert w3.eth.wait_for_transaction_receipt(cancel_hash).status == 1
+
+    altered = json.loads(json.dumps(real_batch["intents"]))
+    row = altered[0]["intent"]
+    row["nonce"] = nonce
+    row["intentId"] = derive_intent_id(wallet.address, row["pairId"], nonce)
+    altered[0]["signature"] = "0x" + Account.sign_message(
+        _typed_message("IntentV2", row, real_batch["cfg"].chain_id, real_batch["cfg"].settlement_contract),
+        wallet.key,
+    ).signature.hex()
+    response = real_batch["app"].test_client().post("/api/sc6113/batches/prepare", json={
+        "idempotencyKey": "cancelled-intent-nonce-0001", "intents": altered,
+    })
+    assert response.status_code == 409
+    assert response.json["errorCode"] == "INTENT_NONCE_ALREADY_USED"
+    assert "serviceSignature" not in response.json
+
+
 def test_modified_proof_body_is_rejected_by_real_worker(real_batch):
     altered = json.loads(json.dumps(real_batch["intents"]))
     proof = bytearray.fromhex(altered[0]["proofHex"])
@@ -194,6 +248,27 @@ def test_modified_proof_body_is_rejected_by_real_worker(real_batch):
     altered[0]["proofHex"] = proof.hex()
     response = real_batch["app"].test_client().post("/api/sc6113/batches/prepare", json={"idempotencyKey": "tamper-proof-0001", "intents": altered})
     assert response.status_code == 422
+    assert "serviceSignature" not in response.json
+
+
+def test_unparseable_public_instance_is_rejected_without_permit(real_batch):
+    altered = json.loads(json.dumps(real_batch["intents"]))
+    altered[0]["proofHex"] = "00"
+    response = real_batch["app"].test_client().post("/api/sc6113/batches/prepare", json={
+        "idempotencyKey": "bad-public-instances-0001", "intents": altered,
+    })
+    assert response.status_code == 422
+    assert response.json["errorCode"] == "PUBLIC_INSTANCE_DECODE_FAILED"
+    assert "serviceSignature" not in response.json
+
+
+def test_unsafe_artifact_requires_explicit_course_prototype_opt_in(real_batch, tmp_path):
+    cfg = replace(real_batch["cfg"], allow_unsafe_ezkl=False, database_path=tmp_path / "unsafe.sqlite3")
+    response = create_app(cfg).test_client().post("/api/sc6113/batches/prepare", json={
+        "idempotencyKey": "unsafe-mode-disabled-0001", "intents": real_batch["intents"],
+    })
+    assert response.status_code == 503
+    assert response.json["errorCode"] == "UNSAFE_EZKL_DISABLED"
     assert "serviceSignature" not in response.json
 
 
@@ -220,5 +295,3 @@ def test_worker_timeout_or_crash_never_signs_a_permit(real_batch, tmp_path, erro
     assert response.json["errorCode"] == error_code
     assert response.json["stage"] == "proof_verify"
     assert "serviceSignature" not in response.json
-
-\n

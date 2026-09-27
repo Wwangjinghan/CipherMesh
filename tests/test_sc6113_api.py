@@ -84,5 +84,3 @@ def test_manifest_identity_mismatch_returns_no_permit_before_worker(tmp_path):
     assert response.status_code == 503
     assert response.json["errorCode"] == "EZKL_ARTIFACT_MISMATCH"
     assert "serviceSignature" not in response.json
-
-\n
