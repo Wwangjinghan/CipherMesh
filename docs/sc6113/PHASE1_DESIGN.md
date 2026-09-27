@@ -4,6 +4,12 @@ Status: design only. This document describes a course-project branch and does
 not change the existing CipherMesh negotiation, Layer 2 settlement, or testnet
 demo paths. Target chain: Sepolia (`chainId=11155111`), test assets only.
 
+**Feasibility update:** `PHASE2A_EZKL_FEASIBILITY.md` records a real-proof audit.
+It supersedes any implication below that the current proof provider already
+cryptographically binds receipt fields to an intent. The current EZKL circuit
+proves its public Bollinger input/output relation; intent matching is a
+separate service/application check.
+
 ## 1. Audit basis and reuse map
 
 Audit was performed on `feat/sc6113-private-batch-settlement` at baseline
@@ -18,7 +24,7 @@ Sepolia deployment has been independently confirmed.
 | Sepolia deployment, signed-plan persistence and receipt reconciliation: `src/testnet/service.py`, `src/testnet/worker.py`, `src/testnet/adapter.py`, `src/testnet/cli.py`, `src/layer2_cow/db.py`; `tests/test_testnet_settlement.py`; `docs/testnet/SEPOLIA_DEMO.md` | Adapt selectively | Existing worker has durable jobs, leases, attempt records, transaction lookup, confirmation depth, event/digest checks and balance delta reconciliation. Existing CLI can prepare, sign, submit and verify. Contract tests use Ganache; documentation distinguishes local tests from a public deployment. | Existing signing flow is role-key/CLI based, not browser MetaMask. The worker and reconciliation logic are for one buyer/seller plan and need batch-aware plan/event parsing. No usable public deployment or funded student accounts are evidenced by this audit. |
 | Existing Python batch auction: `src/layer2_cow/engine.py`, `src/layer2_cow/models.py`; tests `tests/test_full_loop.py`, `tests/test_execution_lifecycle.py` | Reference only; implement an exact branch-local matcher | `BatchAuctionEngine` calculates maximum volume, midpoint of best price interval and pro-rata allocations; these tests exercise clearing/fill behavior. | It materializes Float64, uses epsilon comparisons/rounding, and is not safe as the source of token base units or an on-chain commitment. It lacks the new Intent/Batch state and signed allocation protocol. |
 | Exact aggregate netting: `src/layer2_cow/netting.py`; `tests/test_testnet_settlement.py` | Reuse invariant ideas; adapt algorithm | `Decimal` is used for gross buy/sell totals, internal match, residuals, midpoint clearing price and conservation invariants. | It nets aggregate sides; it does not allocate individual fills across three participants or choose per-intent partial fills. Decimal still must be converted to integer token units with explicit divisibility checks. |
-| Real proof abstraction and worker: `src/privacy/proof_provider.py`, `src/privacy/ezkl_worker.py`, `src/privacy/ezkl_worker_client.py`, `src/privacy/ezkl_worker_protocol.py`, `src/privacy/zk_model.py`; `tests/test_proof_provider.py`, `tests/test_ezkl_worker.py`, `tests/integration/test_ezkl_real.py` | Adapt behind a new branch-local proof-gate adapter | Provider-neutral `ProofRequest`, `ProofReceipt`, `VerificationContext` and `VerificationResult` bind task/order, witness commitment, public inputs, model/circuit version, nonce and expiry. EZKL is isolated in a subprocess; timeout/crash fails closed. Integration test is separately marked and may require real artifacts/dependencies. | Existing Bollinger circuit does not prove order authorization, matching correctness or the batch. Docs explicitly say Poseidon application commitment is not constrained inside the current circuit. Public inputs/outputs limit privacy. Need prove what the actual artifact proves and test the adapter against the configured artifact before claiming the gate works. |
+| Real proof abstraction and worker: `src/privacy/proof_provider.py`, `src/privacy/ezkl_worker.py`, `src/privacy/ezkl_worker_client.py`, `src/privacy/ezkl_worker_protocol.py`, `src/privacy/zk_model.py`; `tests/test_proof_provider.py`, `tests/test_ezkl_worker.py`, `tests/integration/test_ezkl_real.py` | Adapt behind a new branch-local proof-gate adapter | `ProofRequest`, `ProofReceipt` and `VerificationContext` carry and application-check task/order, witness commitment, receipt public-input tuple, versions, nonce and expiry. EZKL runs in an isolated subprocess and fails closed on worker errors. Real integration test is separately marked. | These receipt/context fields are not automatically EZKL public inputs: prove receives prices; verify checks proof bytes against the manifest bundle. Current circuit proves the Bollinger relation, not intent authorization, Poseidon witness, matching or batch. Public inputs/outputs limit privacy. The SC gate must extract verified output and separately check the signed intent. |
 | Existing fixture negotiation proof: `src/private_negotiation/proofs.py`, `docs/ZK_NEGOTIATION_PROOF_BOUNDARY.md`, `tests/test_private_negotiation.py` | Do not use for the real-proof demonstration | It explicitly reports FIXTURE/SIMULATED and no ZK property; its booleans and digest detect fixture tampering only. | It cannot satisfy C as a genuine ZK result. Keep it out of the demo-testnet acceptance path. |
 | Runtime approval/HITL: `src/agent_runtime/runtime.py`, `src/agent_runtime/store.py`, `src/crypto_governance/approval.py`, `src/crypto_governance/signatures.py`, `docs/SIGNED_APPROVALS.md`, `docs/RUNTIME_AND_HITL.md`; `tests/test_crypto_governance.py`, `tests/test_execution_lifecycle.py` | Reuse concepts, not execution wiring | Existing approval binds intent digest, version, signer, nonce and expiry; proof verification precedes Layer 2 intent registration. HITL and approval transitions are persistent and audited. | The runtime is an operator/HITL flow, not three independent browser wallets. For the course DApp, each wallet must authorize its own intent and its exact allocation. Do not make the central operator key a substitute for user consent. |
 | Existing mock execution evidence: `src/layer3_stealth/worker.py`, `src/layer2_cow/db.py` (`ExecutionReceiptRow`), `tests/test_execution_lifecycle.py`, `docs/EXECUTION_LIFECYCLE.md` | Reuse audit vocabulary only | `ExecutionReceiptRow` is a durable idempotency receipt for a Mock Router slice; tests cover crash recovery and idempotency. | It is not an EVM transaction receipt. New on-chain evidence must use an explicitly named `ChainExecutionReceipt` / `OnchainBatchReceipt`, never relabel the mock receipt. |
@@ -105,11 +111,13 @@ after every required gate; reads and reconciles EVM receipts. The backend is
 trusted for availability and its permit key is a security boundary.
 
 **Proof component:** the configured real EZKL provider proves the configured
-Bollinger computation for the inputs/outputs accepted by that artifact. An
-adapter checks the result against an explicit public decision field and binds
-the provider receipt to one intent ID, intent hash, witness commitment,
-model/circuit version, nonce and expiry. Fixture/Mock providers may be used in
-unit tests only, not labelled or accepted as a real demo proof.
+Bollinger computation for the public price inputs/outputs accepted by that
+artifact. The current provider checks receipt metadata against an application
+`VerificationContext`, but those fields are not all inputs to the EZKL proof.
+The SC6113 path must separately extract/check the verified circuit output and
+compare it with the user-signed intent; it must not describe receipt metadata
+as circuit binding. Fixture/Mock providers may be used in unit tests only, not
+labelled or accepted as a real demo proof.
 
 **Matcher:** accepts only verified, unexpired, correctly signed intents in the
 same pair/epoch; produces a canonical ordered fill list, integer amounts and
@@ -147,9 +155,12 @@ strings or Python object hashes enter signed digests.
 | `ExecutionReceipt` | Use distinct `OnchainBatchReceipt`: `txHash`, `chainId`, `contractAddress`, `blockNumber`, `blockHash`, `logIndex`, `batchId`, `batchDigest`, `fillsRoot`, `eventDigest`, `confirmations`, `reconciledAt` | Created only after canonical event, digest and all expected balance deltas reconcile. Existing `ExecutionReceiptRow` remains the Mock Router receipt and is not this object. |
 
 **Identity chain:** `intentId = keccak256(owner, clientNonce, pair, schemaVersion)`;
-`intentDigest` hashes all signed intent terms and its EIP-712 domain. The proof
-request uses `order_id=intentId` and a commitment derived from the exact
-`intentDigest` (with explicit circuit/provider binding verified in the adapter).
+`intentDigest` hashes all signed intent terms and its EIP-712 domain. The
+existing proof request may carry `order_id=intentId` and a witness commitment,
+but Phase 2A established that these are application metadata, not current
+circuit public inputs. The SC gate separately verifies the actual proof output,
+then checks the signed intent fields against that output and records both
+checks.
 `batchId` is unique and its digest commits to ordered intent digests, proof
 receipt digests, matcher version, clearing price, ordered fills, totals and
 deadline. Each fill references one intent. Each user's allocation signature
@@ -245,12 +256,17 @@ only if the course rubric specifically demands a custody/withdrawal function.
 The repository's real EZKL model is a branchless Bollinger classifier over a
 20-price window (`src/privacy/zk_model.py`): it computes middle/upper/lower
 bands, bandwidth and output signal HOLD/BUY/SELL. The worker runs setup/prove/
-verify operations in an isolated process (`src/privacy/ezkl_worker.py`). The
-existing proof-provider receipt binds request context including task/order,
-witness commitment, public-input tuple, versions, nonce and expiry. Existing
-docs (`docs/ZK_NEGOTIATION_PROOF_BOUNDARY.md`, `docs/freeze/FINAL_OFFCHAIN_V2_FREEZE.md`)
-explicitly say current public inputs/outputs limit privacy and the Poseidon
-application commitment is not constrained inside the Bollinger circuit.
+verify operations in an isolated process (`src/privacy/ezkl_worker.py`).
+`EZKLProofProvider.prove` sends only `prover_inputs["prices"]` to that worker;
+the receipt's `public_inputs` and `witness_commitment` are copied separately.
+The worker VERIFY call checks proof bytes against the manifest settings/VK/SRS
+and does not receive those receipt fields. `_BoundProvider` compares receipt
+task/order, witness commitment, `public_inputs`, versions, nonce and expiry to
+an application `VerificationContext`; this is an application metadata check,
+not an EZKL constraint. `public_input_schema_version=poseidon-fields-v2` in
+the manifest does not change that wiring. Existing docs
+(`docs/ZK_NEGOTIATION_PROOF_BOUNDARY.md`, `docs/freeze/FINAL_OFFCHAIN_V2_FREEZE.md`)
+also say the Poseidon commitment is not constrained inside this circuit.
 
 **Chosen simple constraint:** “For the 20 supplied fixed-point price values,
 the configured Bollinger circuit's public output signal is BUY/SELL/HOLD as
@@ -261,17 +277,32 @@ that their limit/quantity is safe, that matching is fair, or that the chosen
 price series is authentic. Inputs and outputs are public in this existing
 circuit, so the demo must not claim hidden price history.
 
-The current production path does **not yet prove this SC6113 proposition as a
-single intent-bound theorem**. Phase 3 must test the configured EZKL artifact,
-document its actual public-input schema, bind its actual output to an explicit
-intent field, and verify `order_id=intentId`, intent digest commitment, proof
-digest, versions, nonce and expiry in the adapter. If the available artifact
-cannot expose the signal in verifiable public outputs or cannot bind the
-receipt to the actual intent terms, fail closed with `PROOF_UNAVAILABLE`; do
-not upgrade a fixture, API boolean, or unverified metadata to a real proof.
-Any circuit adaptation/setup is Phase 2–5 only after this feasibility gate;
-the goal is to reuse the existing worker/provider, not assert capability absent
-from evidence.
+The current path does **not** prove this as one intent-bound theorem. Phase 2
+may reuse the current artifact for a real signal proof, provided the service
+verifies the proof and decodes its public signal against the exact artifact.
+Then separate application code must check the user-signed intent fields and
+bind both evidence digests into the service permit. A matching
+`order_id=intentId`, witness commitment or `public_inputs` value in a receipt
+alone is not cryptographic binding; the Phase 2A counterexample demonstrates
+that these metadata values can be re-associated while the same EZKL proof
+still verifies. Never upgrade a fixture, API boolean or receipt metadata to a
+real proof-to-intent binding.
+Cryptographically constraining the intent digest inside a future circuit is research, outside the minimum SC6113 gate.
+
+**Phase 2A correction to the proposal above:** the configured real artifact
+exposes 20 public inputs and 5 public outputs (signal, upper, middle, lower,
+bandwidth). A genuine BUY proof returned signal `1`. This establishes a
+Bollinger signal computation only. The same valid proof was accepted after
+receipt and expected-context `order_id`, witness commitment and `public_inputs`
+were changed together; changing receipt fields alone was rejected by the
+application context before EZKL verification. Side, amount and claimed-signal
+metadata are not provider-checked. Therefore the viable MVP gate is two
+records/checks: verified EZKL proof digest plus its parsed public signal; and a
+separate service check over the user-signed intent digest/side/amount/limit.
+The service permit must commit to both evidence digests and the final batch
+hash. This is not cryptographic proof-to-intent binding; the service is trusted
+to perform that comparison. Phase 2A details and evidence are in
+`docs/sc6113/PHASE2A_EZKL_FEASIBILITY.md`.
 
 After every accepted intent has a valid real provider result, users approve
 the final fills and the backend issues a short-lived EIP-712 **batch permit**
@@ -379,7 +410,7 @@ operator coordination or private-negotiation routes.
 | Solidity and token handling | V2 contract + unit tests on local EVM, then Sepolia deployment | Three distinct intents, one batch, all fills in one tx; balances match exact integer plan; no administrator arbitrary transfer. |
 | MetaMask / wallet interaction | Screenshots/video of three account signatures, exact allowance and settlement prompt | App rejects wrong chain/account; rejected signature changes no balance; account private keys never reach backend. |
 | Matching / core finance | Preview and backend determinism tests | Fixture scenario gives price 64,500, fills 4.8/3.2/8, residual 1.2/0.8; repeat on same canonical inputs yields same digest. |
-| Verification / C | Real EZKL provider integration report and receipt panel | Valid configured real proof passes; mutated intent/proof/output/version/nonce/expiry fails. UI identifies off-chain verifier/service-permit architecture; no fixture labelled ZK. |
+| Verification / C | Real EZKL provider integration report and receipt panel | Valid configured real proof passes; proof bytes/public-output tampering fails; separate application code rejects side/amount/digest inconsistent with the signed intent. Do not expect provider metadata alone to reject a re-bound ID. UI identifies off-chain verifier/service-permit architecture; no fixture labelled ZK. |
 | Backend / persistence | API, DB state history and crash/reconcile tests | Idempotency and restart do not create a second settlement; receipt is confirmed only after event and balances reconcile. |
 | Web UI / errors / audit | Intent, preview, history, privacy disclosure and failure screenshots | Every required negative path has stable status/reason, no false success, no unintended token delta. |
 
