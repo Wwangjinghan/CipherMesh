@@ -56,6 +56,7 @@ contract SC6113DigestHarness is EIP712 {
         bytes32 batchHash;
         bytes32 proofEvidenceRoot;
         bytes32 intentCheckRoot;
+        uint256 verifierEpoch;
         uint256 permitNonce;
         uint256 issuedAt;
         uint256 deadline;
@@ -72,7 +73,7 @@ contract SC6113DigestHarness is EIP712 {
         "UserAllocationApprovalV2(bytes32 batchHash,address owner,bytes32 allocationDigest,uint8 side,uint256 baseDebitAtoms,uint256 baseCreditAtoms,uint256 quoteDebitAtoms,uint256 quoteCreditAtoms,uint256 maxPayAtoms,uint256 minReceiveAtoms,uint256 nonce,uint256 deadline)"
     );
     bytes32 public constant PERMIT_TYPEHASH = keccak256(
-        "BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 permitNonce,uint256 issuedAt,uint256 deadline)"
+        "BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 verifierEpoch,uint256 permitNonce,uint256 issuedAt,uint256 deadline)"
     );
     bytes32 public constant FILL_TYPEHASH = keccak256(
         "FillV2(bytes32 batchId,uint256 fillIndex,bytes32 buyIntentId,bytes32 sellIntentId,uint256 quantityBaseAtoms,uint256 priceQuoteAtomsPerBaseAtom,uint256 quoteAmountAtoms)"
@@ -124,7 +125,7 @@ contract SC6113DigestHarness is EIP712 {
 
     function hashPermit(BatchPermitV2 calldata p) external view returns (bytes32) {
         return _hashTypedDataV4(keccak256(abi.encode(
-            PERMIT_TYPEHASH, p.batchHash, p.proofEvidenceRoot, p.intentCheckRoot,
+            PERMIT_TYPEHASH, p.batchHash, p.proofEvidenceRoot, p.intentCheckRoot, p.verifierEpoch,
             p.permitNonce, p.issuedAt, p.deadline
         )));
     }

@@ -6,7 +6,7 @@ from eth_utils import keccak
 FILL_TYPE = "FillV2(bytes32 batchId,uint256 fillIndex,bytes32 buyIntentId,bytes32 sellIntentId,uint256 quantityBaseAtoms,uint256 priceQuoteAtomsPerBaseAtom,uint256 quoteAmountAtoms)"
 FILL_TYPEHASH = keccak(text=FILL_TYPE)
 PROOF_EVIDENCE_TYPE = "ProofEvidenceV2(bytes32 intentId,bytes32 proofDigest,bytes32 manifestDigest,bytes32 circuitVersionHash,bytes32 modelVersionHash,bytes32 publicInstancesDigest,uint8 signal,bytes32 verifierBuildHash,bytes32 verificationRecordDigest,uint64 verifiedAt,uint64 expiresAt)"
-INTENT_CHECK_TYPE = "IntentCheckV2(bytes32 intentId,bytes32 intentDigest,bytes32 proofEvidenceDigest,address recoveredSigner,uint8 signal,uint8 side,uint256 quantityBaseAtoms,uint256 limitPriceQuoteAtomsPerBaseAtom,uint256 nonce,uint64 intentDeadline,bytes32 policyVersionHash,uint8 outcome)"
+INTENT_CHECK_TYPE = "IntentCheckV2(bytes32 intentId,bytes32 intentDigest,bytes32 proofEvidenceDigest,address recoveredSigner,uint8 signal,uint8 side,uint256 quantityBaseAtoms,uint256 limitPriceQuoteAtomsPerBaseAtom,uint256 nonce,uint64 intentDeadline,bytes32 policyHash,bytes32 policyVersionHash,uint8 outcome)"
 
 
 def _b32(value: str) -> bytes:
@@ -40,9 +40,9 @@ def intent_check_leaf(record: dict) -> bytes:
         keccak(text=INTENT_CHECK_TYPE), _b32(record["intentId"]), _b32(record["intentDigest"]),
         _b32(record["proofEvidenceDigest"]), record["recoveredSigner"], record["signal"], record["side"],
         record["quantityBaseAtoms"], record["limitPriceQuoteAtomsPerBaseAtom"], record["nonce"],
-        record["intentDeadline"], _b32(record["policyVersionHash"]), record["outcome"],
+        record["intentDeadline"], _b32(record["policyHash"]), _b32(record["policyVersionHash"]), record["outcome"],
     ]
-    return keccak(encode(["bytes32", "bytes32", "bytes32", "bytes32", "address", "uint8", "uint8", "uint256", "uint256", "uint256", "uint64", "bytes32", "uint8"], values))
+    return keccak(encode(["bytes32", "bytes32", "bytes32", "bytes32", "address", "uint8", "uint8", "uint256", "uint256", "uint256", "uint64", "bytes32", "bytes32", "uint8"], values))
 
 
 def ordered_record_root(records: list[dict], leaf_function) -> bytes:

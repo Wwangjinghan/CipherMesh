@@ -143,7 +143,8 @@
       "intentDeadline": 2000000900,
       "policyVersionHash": "0x344f29dff7410f6e27f260264fa164043f90bc12ac2409b7f41a4cbdb9180092",
       "outcome": 1,
-      "digest": "0xe544b8d3d23f80e2fe96e3d07c4a942efdf1116d2504fa7c11ee1e519e86997b"
+      "digest": "0x77e974b713fd01717a53f7270652c00ed071548da7380db2825997e6df8d4a01",
+      "policyHash": "0xe6210d718e643304d1a71dc0d2e1409b107a91423b1b04d6b13f12e344325cd9"
     },
     {
       "intentId": "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5",
@@ -158,7 +159,8 @@
       "intentDeadline": 2000000900,
       "policyVersionHash": "0x344f29dff7410f6e27f260264fa164043f90bc12ac2409b7f41a4cbdb9180092",
       "outcome": 1,
-      "digest": "0x66ab97381b8a0a657cdf410858ebb00e4ac95f32db024c2504acc680c0ec100c"
+      "digest": "0x96102123a9878eb108ec5db0fa6d2df61f2245539b45e96276b41c776e373fe3",
+      "policyHash": "0xe6210d718e643304d1a71dc0d2e1409b107a91423b1b04d6b13f12e344325cd9"
     },
     {
       "intentId": "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0",
@@ -173,10 +175,11 @@
       "intentDeadline": 2000000900,
       "policyVersionHash": "0x344f29dff7410f6e27f260264fa164043f90bc12ac2409b7f41a4cbdb9180092",
       "outcome": 1,
-      "digest": "0xe7cc5bdfedc1f017af66f1acf0eb0ff0869bbb78b49a2566247adbd89457ec41"
+      "digest": "0x5e27f7b785f0d11af3f99a24346f05a5d90591c6032b2c4085f14b3a7038c4c0",
+      "policyHash": "0x54c4f4345c67d87112963f7af05b80ad5feb0e510eb082d7069d46cdedaac9f5"
     }
   ],
-  "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+  "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
   "fills": [
     {
       "fillIndex": 0,
@@ -210,12 +213,12 @@
     "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
     "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
     "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-    "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+    "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
     "deadline": 2000000800,
     "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
   },
   "allocation": {
-    "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+    "batchHash": "0x226857f2368623411e448cfbdf22412bb290e99b010082e4c784ec19effb2fc8",
     "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
     "allocationDigest": "0x37796cc04c65f6fea8b7c43cde4ea7f5a46d2efe09d7bd6f91ccac0bbf0b66f6",
     "side": 0,
@@ -229,18 +232,19 @@
     "deadline": 2000000700
   },
   "permit": {
-    "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+    "batchHash": "0x226857f2368623411e448cfbdf22412bb290e99b010082e4c784ec19effb2fc8",
     "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
     "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
     "permitNonce": 12,
     "issuedAt": 2000000000,
-    "deadline": 2000000600
+    "deadline": 2000000600,
+    "verifierEpoch": 1
   },
   "digests": {
     "IntentV2": "0xe00aa03c737616120546170ac05b095944310a064161dc5dda6af6706be7df2f",
-    "BatchV2": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
-    "UserAllocationApprovalV2": "0xb3fe8867af92f25ebc6811a403a851b76aa60e2c0d6fa1776e0dec3d9a94ce4c",
-    "BatchPermitV2": "0x6eed3fac1540225d1c491100db8586ac0b1d2f42f1d8b2b00be6458a4829f5b9"
+    "BatchV2": "0x226857f2368623411e448cfbdf22412bb290e99b010082e4c784ec19effb2fc8",
+    "UserAllocationApprovalV2": "0x8fa8d713a54fb7c5d8d42064fe525cbe57dbe6409bc7b10f8338f6ed2b3b069b",
+    "BatchPermitV2": "0x6c8a3235a88080314de637cc5f4b028d3971fc758e1746ba92bd7254afa44b39"
   },
   "signatures": {
     "intents": {
@@ -248,8 +252,8 @@
       "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5": "0x7388a5bd87b6b1014f79257af6dd18328da8c9ce94d98d9b0103f765cec1d7373e7eab9a8a7377e94fdd26e16dfe8d7e2f3e939cb789d0f4166e20f23be4d7761c",
       "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0": "0x786e142eb6f7dac4026d5e39b9e94feb512b0e29c9fdc7276889a814bc592d4b5d348fbe5159ff7c07450f1b40a672ca24b521e50164103bd18d0acb8ec83a941b"
     },
-    "UserAllocationApprovalV2": "0x76e4841c4407604b644927be3a971e81ceec7fffa6661e55942b0c76fe4d61df686f8c0241d41805437e3699109641494fedf41ed7f6c28edc1a594dcfe5602e1c",
-    "BatchPermitV2": "0xb44d04b00b9ca5c95cd2372b7ba2473bca59bfe20bb4b82c27d7ad8f11d412a06914c3ae84998c98d023ea54f695f8d5d6250e3459ac0a8a03612fc1f2b0fff11c"
+    "UserAllocationApprovalV2": "0xdfb13865b4a8b8187df903b0ba26944af5d541f5ee1c22b71b6277efecf18b44285af20ababad2f5a1982d8cb13fd780fde11651938d8687d82e1dd83237fad41b",
+    "BatchPermitV2": "0xd6588d65d363b2e9c8c5186d9c8288112b311cf184e43252cd8e68657e179dd0029b81184ae13bd53800e871205e77207951d6351ca697a06ca8da100c5b75e91b"
   },
   "mutationVectors": [
     {
@@ -271,11 +275,11 @@
         "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000800,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0x5cee8f802ee19a0bda93d44fa8f07b5ab05bc3dbaec11aa181ffdaeb5faf6ee5"
+      "digest": "0xf191c348e6dc302d06ae89ac86443060014b6333892e96bbaf74e333a240a112"
     },
     {
       "name": "verifyingContract",
@@ -296,11 +300,11 @@
         "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000800,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0x1920dd412b0ebfaf6978ce244d2e62e4a53ddc494151b6ee18323927cacbc3ad"
+      "digest": "0x61819ee53acd299c97b0ac56d25257726b5c7ad0a24d5006e072880b38c8f538"
     },
     {
       "name": "baseToken",
@@ -321,11 +325,11 @@
         "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000800,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0xe1f9f6b64eed49dccac50b2e62b34a4957910b31aa2763303744919e4040c37d"
+      "digest": "0x116c487df93878be1c1e2ad475c6769a7c0d2266fe70c3de592e2c8984490b75"
     },
     {
       "name": "totalBaseAtoms",
@@ -346,11 +350,11 @@
         "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000800,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0xf346c0423fec7dde9b1337ead3743e743a36bf3f3b404da9c1c427a73e1786d7"
+      "digest": "0x743f51e8f9e7cae3f8c712c294f6c10e4d7ce3fa8b1bd8acc9ce36c6d6ed11a0"
     },
     {
       "name": "minReceiveAtoms",
@@ -362,7 +366,7 @@
         "verifyingContract": "0x1000000000000000000000000000000000000001"
       },
       "message": {
-        "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+        "batchHash": "0x226857f2368623411e448cfbdf22412bb290e99b010082e4c784ec19effb2fc8",
         "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
         "allocationDigest": "0x37796cc04c65f6fea8b7c43cde4ea7f5a46d2efe09d7bd6f91ccac0bbf0b66f6",
         "side": 0,
@@ -375,7 +379,7 @@
         "nonce": 8,
         "deadline": 2000000700
       },
-      "digest": "0xfe761510f604081c224a6ae095494d0a334f054d20a8ad5177d4d48d607511cb"
+      "digest": "0x52792c16113c2c7583d447a1e2a5debb416fe1a139817676a44270218b4ae3ff"
     },
     {
       "name": "batchId",
@@ -396,11 +400,11 @@
         "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000800,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0x3368a25727fd6ab33edc58b3af70caf9ec32d5b37c095775fbda8c62ff79f286"
+      "digest": "0x151a53d206996cb66aea3417a80ee8748b1dd2801701387a9c63d079879f3a04"
     },
     {
       "name": "proofEvidenceRoot",
@@ -421,11 +425,11 @@
         "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x7777777777777777777777777777777777777777777777777777777777777777",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000800,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0x094d4d84441761bd34b69b7bde7cac7a342b52cf0ed871242074f156884ee7db"
+      "digest": "0x8ed61c92c0a55d07e95891b274d56cb2e4e97d43f3d6ae66a7f1d9b212a82f6f"
     },
     {
       "name": "intentCheckRoot",
@@ -471,11 +475,11 @@
         "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000799,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0xe9c8cea68dae13a9c8b4a0e7c43fa8d461ebd6b3c022312629b25a9a272b5de9"
+      "digest": "0x4f277469f76ec7efeef7c8a0e38a0d9ef6776282ed9f2c84df8aaf6e6f186c2c"
     },
     {
       "name": "allocationNonce",
@@ -487,7 +491,7 @@
         "verifyingContract": "0x1000000000000000000000000000000000000001"
       },
       "message": {
-        "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+        "batchHash": "0x226857f2368623411e448cfbdf22412bb290e99b010082e4c784ec19effb2fc8",
         "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
         "allocationDigest": "0x37796cc04c65f6fea8b7c43cde4ea7f5a46d2efe09d7bd6f91ccac0bbf0b66f6",
         "side": 0,
@@ -500,7 +504,7 @@
         "nonce": 9,
         "deadline": 2000000700
       },
-      "digest": "0x3587738aa91860a583c9fb541f01c78e856382022b546f64aa6bebfb103b3882"
+      "digest": "0x25fda1adc27a96eb8c2d746b908844724d2d1d81adaec6113c2ec0ec2b31a333"
     },
     {
       "name": "sameOwnerRepeatedNonceDifferentBatch",
@@ -546,11 +550,11 @@
         "fillsHash": "0xfb7211860e3c6dda71ca7ed22bb1ae3ca5b4ae9d4739f6ab24da3f0d5ba54dc0",
         "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
         "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
-        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "intentCheckRoot": "0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001",
         "deadline": 2000000800,
         "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
       },
-      "digest": "0x5627e75dabb868e5b29bd88e584f8eb468058f6b224aa229144fa1531f181b37"
+      "digest": "0x17be52cd59f2e385fa5a9f8a3c50b50c091fa1c6c0519407f35c04004c7fa245"
     }
   ]
 }

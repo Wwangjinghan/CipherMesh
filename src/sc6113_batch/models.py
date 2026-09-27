@@ -53,6 +53,7 @@ class IntentCheck:
     limit_price_quote_atoms_per_base_atom: int
     nonce: int
     intent_deadline: int
+    policy_hash: str
     policy_version_hash: str
     outcome: Literal[1]
 
@@ -105,6 +106,7 @@ class BatchPermitV2:
     batch_hash: str
     proof_evidence_root: str
     intent_check_root: str
+    verifier_epoch: int
     permit_nonce: int
     issued_at: int
     deadline: int

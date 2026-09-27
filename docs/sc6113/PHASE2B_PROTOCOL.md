@@ -27,11 +27,11 @@ The four gates are separate objects, not aliases:
 |---|---|---|
 | `IntentV2` | `intentId`, `owner`, `pairId`, `baseToken`, `quoteToken`, `side` (`0=BUY`, `1=SELL`), `quantityBaseAtoms`, `limitPriceQuoteAtomsPerBaseAtom`, `maxPayAtoms`, `minReceiveAtoms`, `nonce`, `deadline`, `policyHash`; EIP-712 `IntentV2` struct hash | User's wallet authorizes exactly these order terms. For BUY, pay token is quote and receive token base; for SELL, pay base and receive quote. `maxPayAtoms`/`minReceiveAtoms` are in the respective token's smallest unit. Unused direction terms are not inferred from display strings. Proof/check digests are deliberately not in this initial user signature because they are produced after intent submission. |
 | `ProofEvidence` | `proofDigest=keccak256(proof bytes)`, validated `manifestDigest`, circuit/model version hashes, canonical public-instance digest, decoded signal enum, verifier build/version, actual verification record digest and verification time; `ProofEvidenceV2` ABI type-hash leaf | Evidence store retains proof bytes/reference plus these fields. It records a real worker result; a boolean field alone is not evidence. The circuit proves only the configured Bollinger relation. |
-| `IntentCheck` | `intentDigest`, `proofEvidenceDigest`, recovered wallet, decoded signal, intent side/quantity/limit, nonce/deadline, policy version and outcome code; `IntentCheckV2` ABI type-hash leaf | Service recomputes the wallet signature and independently checks expiry/nonce/pair/amount bounds and policy mapping (signal 1 requires BUY, signal 2 requires SELL, signal 0 means no fill). These are application checks, not EZKL constraints. A signal-policy version change changes the digest. |
+| `IntentCheck` | `intentDigest`, `proofEvidenceDigest`, recovered wallet, decoded signal, intent side/quantity/limit, nonce/deadline, user `policyHash`, service `policyVersionHash` and outcome code; `IntentCheckV2` ABI type-hash leaf | Service recomputes the wallet signature and independently checks expiry/nonce/pair/amount bounds and policy mapping (signal 1 requires BUY, signal 2 requires SELL, signal 0 means no fill). These are application checks, not EZKL constraints. A signal-policy version change changes the digest. |
 | `FillV2` | `batchId`, sequential `fillIndex`, `buyIntentId`, `sellIntentId`, `quantityBaseAtoms`, `priceQuoteAtomsPerBaseAtom`, exact `quoteAmountAtoms`; leaf is `keccak256(abi.encode(FILL_TYPEHASH,...))`; list is sorted by `fillIndex`, root is `keccak256(abi.encode(bytes32[] leafHashes))` | Matcher output only. Per-fill identities and amounts are committed by the batch root. |
 | `BatchV2` | `batchId`, `pairId`, token addresses, clearing price, base total, `fillsHash`, `intentRoot`, `proofEvidenceRoot`, `intentCheckRoot`, deadline, matcher-version hash; EIP-712 `BatchV2` struct hash | Commits the final match, the user's signed order terms and both service-generated evidence collections. Intent/evidence/check roots use sorted `intentId` order and leaves below; no JSON serialization is signed. |
 | `UserAllocationApprovalV2` | `batchHash`, owner, that owner's sorted-fill allocation digest, side, base/quote debits and credits, generic `maxPayAtoms`/`minReceiveAtoms`, wallet allocation nonce and deadline; EIP-712 struct hash | Each participant separately authorizes the actual batch-specific transfer amounts and a lower/upper bound in that side's pay/receive token. One active intent per wallet per pair per batch keeps side and bounds unambiguous in this course version. |
-| `BatchPermitV2` | `batchHash`, evidence root, check root, service permit nonce, issue time and short deadline; EIP-712 struct hash | Allowlisted verifier service key says it completed the off-chain real-proof verification and application checks for this exact batch. The contract verifies the service signature, **not** EZKL. |
+| `BatchPermitV2` | `batchHash`, evidence root, check root, `verifierEpoch`, service permit nonce, issue time and short deadline; EIP-712 struct hash | Current verifier service key says it completed the off-chain real-proof verification and application checks for this exact batch. The contract verifies the service signature and current epoch, **not** EZKL. |
 | `Settlement` / `ExecutionReceipt` | Settlement intent is `batchHash`; on-chain receipt records chain, contract, tx/block/log, batch hash, event fill root and reconciliation status | A transaction receipt becomes success only after event and expected token deltas reconcile. The old `ExecutionReceiptRow` remains Mock Router evidence, not an EVM receipt. |
 
 ### Canonical IDs, domain and signatures
@@ -43,6 +43,8 @@ The four gates are separate objects, not aliases:
 - Domain for every V2 signed structure: name `CipherMeshSC6113`, version `2`, `chainId`, `verifyingContract`. It is distinct from V1 (`CipherMeshTestnetSettlement`, version `1`), so V1 and V2 signatures are not interchangeable. Chain and contract are domain fields, not redundant struct fields.
 - `UserAllocationApprovalV2` and `BatchPermitV2` include the same final `batchHash`. The batch contains evidence/check/fill roots. A changed chain/contract changes every EIP-712 digest; changed roots or fills change the batch hash; that in turn invalidates user and service signatures.
 - Service stores all proof/evidence/check records and signs roots only after deterministic re-computation. `ProofEvidence` and `IntentCheck` leaves are ABI encoded with their declared type hashes, never JSON hashes. A user signature does not assert EZKL correctness; a service permit is a trusted service attestation.
+- **Phase 2C protocol amendment:** `BatchPermitV2.verifierEpoch` starts at 1 and is incremented whenever the owner rotates or revokes the verifier signer. The contract accepts only the current epoch, so an unexpired permit signed under a prior service configuration cannot become valid again if that key is later restored. This is included in the EIP-712 struct and test vector below.
+- **Phase 2C protocol amendment:** `IntentCheckV2` also includes the user's signed `policyHash`, in addition to the verifier's `policyVersionHash`. This lets the contract verify that the service's application-check leaf refers to the exact policy identifier committed by the wallet's IntentV2. It still does not prove that the policy computation was honest; that claim remains covered only by the service permit trust boundary.
 
 Exact EIP-712 type strings (field order is normative):
 
@@ -51,7 +53,7 @@ IntentV2(bytes32 intentId,address owner,bytes32 pairId,address baseToken,address
 FillV2(bytes32 batchId,uint256 fillIndex,bytes32 buyIntentId,bytes32 sellIntentId,uint256 quantityBaseAtoms,uint256 priceQuoteAtomsPerBaseAtom,uint256 quoteAmountAtoms)
 BatchV2(bytes32 batchId,bytes32 pairId,address baseToken,address quoteToken,uint256 clearingPriceQuoteAtomsPerBaseAtom,uint256 totalBaseAtoms,bytes32 fillsHash,bytes32 intentRoot,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 deadline,bytes32 matcherVersion)
 UserAllocationApprovalV2(bytes32 batchHash,address owner,bytes32 allocationDigest,uint8 side,uint256 baseDebitAtoms,uint256 baseCreditAtoms,uint256 quoteDebitAtoms,uint256 quoteCreditAtoms,uint256 maxPayAtoms,uint256 minReceiveAtoms,uint256 nonce,uint256 deadline)
-BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 permitNonce,uint256 issuedAt,uint256 deadline)
+BatchPermitV2(bytes32 batchHash,bytes32 proofEvidenceRoot,bytes32 intentCheckRoot,uint256 verifierEpoch,uint256 permitNonce,uint256 issuedAt,uint256 deadline)
 ```
 
 Exact non-EIP-712 leaf schemas are fixed as follows. Their leaf digest is
@@ -62,7 +64,7 @@ version):
 
 ```text
 ProofEvidenceV2(bytes32 intentId,bytes32 proofDigest,bytes32 manifestDigest,bytes32 circuitVersionHash,bytes32 modelVersionHash,bytes32 publicInstancesDigest,uint8 signal,bytes32 verifierBuildHash,bytes32 verificationRecordDigest,uint64 verifiedAt,uint64 expiresAt)
-IntentCheckV2(bytes32 intentId,bytes32 intentDigest,bytes32 proofEvidenceDigest,address recoveredSigner,uint8 signal,uint8 side,uint256 quantityBaseAtoms,uint256 limitPriceQuoteAtomsPerBaseAtom,uint256 nonce,uint64 intentDeadline,bytes32 policyVersionHash,uint8 outcome)
+IntentCheckV2(bytes32 intentId,bytes32 intentDigest,bytes32 proofEvidenceDigest,address recoveredSigner,uint8 signal,uint8 side,uint256 quantityBaseAtoms,uint256 limitPriceQuoteAtomsPerBaseAtom,uint256 nonce,uint64 intentDeadline,bytes32 policyHash,bytes32 policyVersionHash,uint8 outcome)
 ```
 
 `signal` uses the current circuit codes `0=HOLD, 1=BUY, 2=SELL`; `outcome`
@@ -115,11 +117,11 @@ digests are:
 | Primary type | Digest |
 |---|---|
 | `IntentV2` (Alice) | `0xe00aa03c737616120546170ac05b095944310a064161dc5dda6af6706be7df2f` |
-| `BatchV2` | `0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b` |
-| `UserAllocationApprovalV2` (Alice) | `0xb3fe8867af92f25ebc6811a403a851b76aa60e2c0d6fa1776e0dec3d9a94ce4c` |
-| `BatchPermitV2` | `0x6eed3fac1540225d1c491100db8586ac0b1d2f42f1d8b2b00be6458a4829f5b9` |
+| `BatchV2` | `0x226857f2368623411e448cfbdf22412bb290e99b010082e4c784ec19effb2fc8` |
+| `UserAllocationApprovalV2` (Alice) | `0x8fa8d713a54fb7c5d8d42064fe525cbe57dbe6409bc7b10f8338f6ed2b3b069b` |
+| `BatchPermitV2` | `0x6c8a3235a88080314de637cc5f4b028d3971fc758e1746ba92bd7254afa44b39` |
 
-The successful synthetic three-wallet vector commits `intentRoot=0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1`, fill root `0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a`, evidence root `0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a`, and check root `0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a`. Its proof records are explicitly synthetic digest fixtures and must never be shown as real EZKL evidence.
+The successful synthetic three-wallet vector commits `intentRoot=0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1`, fill root `0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a`, evidence root `0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a`, and check root `0xb4d1fbd3ecc12f001898d27d6899da653bd16ae4bee95ee6b0bc92719aa67001`. Its proof records are explicitly synthetic digest fixtures and must never be shown as real EZKL evidence.
 
 Python `eth-account` and TypeScript `ethers` independently encode/recover the
 vectors. `SC6113DigestHarness.sol` is deliberately digest-only: local Ganache
@@ -145,16 +147,18 @@ Representative expected tamper digests from that file:
 
 | Mutation | Expected digest |
 |---|---|
-| Different chain ID | `0x5cee8f802ee19a0bda93d44fa8f07b5ab05bc3dbaec11aa181ffdaeb5faf6ee5` |
-| Different verifying contract | `0x1920dd412b0ebfaf6978ce244d2e62e4a53ddc494151b6ee18323927cacbc3ad` |
-| Different base token | `0xe1f9f6b64eed49dccac50b2e62b34a4957910b31aa2763303744919e4040c37d` |
-| Changed Fill quantity/root | `0x5627e75dabb868e5b29bd88e584f8eb468058f6b224aa229144fa1531f181b37` |
-| Changed minimum receive | `0xfe761510f604081c224a6ae095494d0a334f054d20a8ad5177d4d48d607511cb` |
-| Changed batch ID | `0x3368a25727fd6ab33edc58b3af70caf9ec32d5b37c095775fbda8c62ff79f286` |
-| Changed proof root | `0x094d4d84441761bd34b69b7bde7cac7a342b52cf0ed871242074f156884ee7db` |
+| Different chain ID | `0xf191c348e6dc302d06ae89ac86443060014b6333892e96bbaf74e333a240a112` |
+| Different verifying contract | `0x61819ee53acd299c97b0ac56d25257726b5c7ad0a24d5006e072880b38c8f538` |
+| Different base token | `0x116c487df93878be1c1e2ad475c6769a7c0d2266fe70c3de592e2c8984490b75` |
+| Changed total base | `0x743f51e8f9e7cae3f8c712c294f6c10e4d7ce3fa8b1bd8acc9ce36c6d6ed11a0` |
+| Changed minimum receive | `0x52792c16113c2c7583d447a1e2a5debb416fe1a139817676a44270218b4ae3ff` |
+| Changed batch ID | `0x151a53d206996cb66aea3417a80ee8748b1dd2801701387a9c63d079879f3a04` |
+| Changed proof root | `0x8ed61c92c0a55d07e95891b274d56cb2e4e97d43f3d6ae66a7f1d9b212a82f6f` |
 | Changed check root | `0x00f875057acd57e0577fbdf10549758ac95dd28a738dd583e8dcbc356334ce59` |
-| Expiry changed | `0xe9c8cea68dae13a9c8b4a0e7c43fa8d461ebd6b3c022312629b25a9a272b5de9` |
+| Changed deadline | `0x4f277469f76ec7efeef7c8a0e38a0d9ef6776282ed9f2c84df8aaf6e6f186c2c` |
+| Changed allocation nonce | `0x25fda1adc27a96eb8c2d746b908844724d2d1d81adaec6113c2ec0ec2b31a333` |
 | Same owner/nonce, different batch | `0x99d24b09c39727c1d4d865b8c804ca110b2c82ab719442cdc5894d9bc47fd553` |
+| Changed fill quantity | `0x17be52cd59f2e385fa5a9f8a3c50b50c091fa1c6c0519407f35c04004c7fa245` |
 
 ## 4. Evidence boundary and trust / privacy limits
 
@@ -188,7 +192,7 @@ off-chain before publication, but wallet addresses, approvals, settlement
 calldata, token sizes, counterparties, timing and emitted fills become
 observable on-chain. This is not a dark pool or private settlement claim.
 
-## 5. Phase 2C contract invariants (not implemented here)
+## 5. Phase 2C contract invariants (implemented; details and tests)
 
 - EIP-712 V2 domain fixed to the deployed chain and `address(this)`; allowlisted service permit signer; recover every participant signer against exact allocation hash.
 - Rebuild the sorted `intentRoot` from submitted `IntentV2` typed digests; recover each user's intent signature; check owner-scoped nonce unused, deadline, pair/tokens and policy hash. For every fill, ensure both referenced intents exist, sides are BUY/SELL, limits admit the clearing price, cumulative base fill does not exceed signed quantity, computed quote amounts are exact, and direction-specific pay/receive caps/minima hold.
@@ -196,22 +200,20 @@ observable on-chain. This is not a dark pool or private settlement claim.
 - Check pair/token allowlist, nonzero distinct tokens, one intent per wallet/pair/batch, side/limits, nonzero bounded quantities, bounded arrays and fills, exact `quantity * price == quote`, equality of BUY/SELL base totals and quote debit/credit totals, fill root, evidence/check roots, batch hash and every user's exact allocation aggregates/caps.
 - Ensure actual transfer token/amount direction follows side; pull only exact signed debits with `transferFrom`; no arbitrary spender, deposit custody or admin withdrawal. Check minimum received via signatures and either token balance deltas or exact-transfer allowlisted test tokens; fee-on-transfer/rebasing tokens are rejected.
 - Set replay state before external token calls, use reentrancy guard, and rely on EVM transaction atomicity: any invalid signature, insufficient balance/allowance, token failure or event-path revert reverts all transfers/state. Reconcile status off-chain from canonical event and chain balances; do not retry unknown pending tx until transaction lookup.
-- No settlement call unless every active fill participant has authorized exact allocation and the service permit matches final hash. Unfilled balances never leave user wallets; users may revoke any remaining ERC-20 allowance. No custodial withdrawal path is needed in this allowance model.
+- No settlement call unless every intent participant has authorized an exact allocation (including an empty allocation for a fully unfilled order) and the service permit matches the final hash. Unfilled balances never leave user wallets; users may revoke any remaining ERC-20 allowance. No custodial withdrawal path is needed in this allowance model.
 
 ## 6. Validation and remaining risks
 
-Implemented in this phase: pure matcher, typed-data schemas/helpers, fill leaf
-root helper, shared test vector, and digest-only Solidity harness. Tests prove
-deterministic allocation/conservation and Python/TypeScript/Solidity hash
-parity, not settlement behavior. Existing V1 tests remain a regression guard.
+Implemented in Phase 2B: pure matcher, typed-data schemas/helpers, fill leaf
+root helper, shared test vector, and digest-only Solidity harness. Phase 2C
+adds `CipherMeshBatchSettlementV2.sol` and local-EVM settlement tests; see
+`PHASE2C_SETTLEMENT.md`. Existing V1 tests remain a regression guard.
 
-Highest-risk unresolved items before settlement code:
+Remaining risks:
 
 1. **EZKL UNSAFE semantics and artifact provenance:** verify release-specific range/soundness implications; decide whether to regenerate a safer artifact or keep it explicitly prototype-only.
-2. **ProofEvidence/IntentCheck root ABI freeze:** implement the exact leaf schemas and ordered-root builders alongside the later API; cross-check worker public-instance decoding and refuse missing/unknown manifest metadata.
-3. **Contract gas and per-user shape:** agree fixed caps (initial target three wallets/one intent each and bounded fills) and test aggregate exactness before ABI finalization.
-4. **Nonce lifecycle and cancellations:** model user signature nonce consumption when an order partially fills, expires, or is replaced; contract must make unused remainder unfillable after batch execution.
-5. **Test asset and account readiness:** verify Sepolia deployment/funding for three independent wallets and exact ERC-20 behaviors before claiming a public-chain demo.
+2. **Production verifier key custody and incident recovery:** the owner can rotate or revoke the signer, but key custody and owner security are operational trust assumptions.
+3. **Course testnet readiness:** verify Sepolia deployment/funding for three independent wallets and exact ERC-20 behaviors before claiming a public-chain demo.
 
 V1 stays unchanged. No SC6113 API, UI, settlement or matcher routing into the
 main CipherMesh flow is introduced by this isolated core.
