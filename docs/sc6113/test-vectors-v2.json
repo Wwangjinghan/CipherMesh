@@ -1,0 +1,556 @@
+{
+  "description": "Synthetic digest/signature vector for deterministic three-wallet matcher output. Proof metadata are test data, not real EZKL evidence. Signatures are test-only; no signing keys are stored.",
+  "domain": {
+    "name": "CipherMeshSC6113",
+    "version": "2",
+    "chainId": 31337,
+    "verifyingContract": "0x1000000000000000000000000000000000000001"
+  },
+  "testOnlySigners": {
+    "alice": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+    "ben": "0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB",
+    "carol": "0x7564105E977516C53bE337314c7E53838967bDaC",
+    "service": "0x1563915e194D8CfBA1943570603F7606A3115508"
+  },
+  "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+  "intents": [
+    {
+      "intentId": "0x6d2aff3c303b0b768b90c015b4d498c6e611da8ae31a1a0f8c985eacf75ad94b",
+      "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+      "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+      "baseToken": "0x2000000000000000000000000000000000000002",
+      "quoteToken": "0x3000000000000000000000000000000000000003",
+      "side": 0,
+      "quantityBaseAtoms": 600000000,
+      "limitPriceQuoteAtomsPerBaseAtom": 660,
+      "maxPayAtoms": 396000000000,
+      "minReceiveAtoms": 450000000,
+      "nonce": 7,
+      "deadline": 2000000900,
+      "policyHash": "0xe6210d718e643304d1a71dc0d2e1409b107a91423b1b04d6b13f12e344325cd9",
+      "role": "alice"
+    },
+    {
+      "intentId": "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5",
+      "owner": "0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB",
+      "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+      "baseToken": "0x2000000000000000000000000000000000000002",
+      "quoteToken": "0x3000000000000000000000000000000000000003",
+      "side": 0,
+      "quantityBaseAtoms": 400000000,
+      "limitPriceQuoteAtomsPerBaseAtom": 650,
+      "maxPayAtoms": 260000000000,
+      "minReceiveAtoms": 300000000,
+      "nonce": 9,
+      "deadline": 2000000900,
+      "policyHash": "0xe6210d718e643304d1a71dc0d2e1409b107a91423b1b04d6b13f12e344325cd9",
+      "role": "ben"
+    },
+    {
+      "intentId": "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0",
+      "owner": "0x7564105E977516C53bE337314c7E53838967bDaC",
+      "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+      "baseToken": "0x2000000000000000000000000000000000000002",
+      "quoteToken": "0x3000000000000000000000000000000000000003",
+      "side": 1,
+      "quantityBaseAtoms": 800000000,
+      "limitPriceQuoteAtomsPerBaseAtom": 640,
+      "maxPayAtoms": 800000000,
+      "minReceiveAtoms": 512000000000,
+      "nonce": 5,
+      "deadline": 2000000900,
+      "policyHash": "0x54c4f4345c67d87112963f7af05b80ad5feb0e510eb082d7069d46cdedaac9f5",
+      "role": "carol"
+    }
+  ],
+  "intent": {
+    "intentId": "0x6d2aff3c303b0b768b90c015b4d498c6e611da8ae31a1a0f8c985eacf75ad94b",
+    "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+    "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+    "baseToken": "0x2000000000000000000000000000000000000002",
+    "quoteToken": "0x3000000000000000000000000000000000000003",
+    "side": 0,
+    "quantityBaseAtoms": 600000000,
+    "limitPriceQuoteAtomsPerBaseAtom": 660,
+    "maxPayAtoms": 396000000000,
+    "minReceiveAtoms": 450000000,
+    "nonce": 7,
+    "deadline": 2000000900,
+    "policyHash": "0xe6210d718e643304d1a71dc0d2e1409b107a91423b1b04d6b13f12e344325cd9"
+  },
+  "intentDigests": {
+    "0x6d2aff3c303b0b768b90c015b4d498c6e611da8ae31a1a0f8c985eacf75ad94b": "0xe00aa03c737616120546170ac05b095944310a064161dc5dda6af6706be7df2f",
+    "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5": "0x092ef3970b7bd0b8f3f9da6514ee78f4099ee07dcadb20d7f8e836398015e4b6",
+    "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0": "0xbeab234006ef9ebd6a3ebeba9547e527ea70717db68043fef77040082109173e"
+  },
+  "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+  "proofEvidence": [
+    {
+      "intentId": "0x6d2aff3c303b0b768b90c015b4d498c6e611da8ae31a1a0f8c985eacf75ad94b",
+      "proofDigest": "0x26ee9c34335f3db0b15ad360d7cac192cd7243e64555e6951e65505e4d40b851",
+      "manifestDigest": "0x0034ab1c2d417442730b98442e3347e3d38a893058160c19e03f9c56d489f774",
+      "circuitVersionHash": "0x8f90c318cd4401ff41d6302fd27430b0b33542fc85b26c6bcfa7b9f4b4330778",
+      "modelVersionHash": "0xfb496a062aae33539806d7f4b09be17ee4029ef70c5a30c92819e72706bdc751",
+      "publicInstancesDigest": "0x965699f1656a580757363568c40c8ba6723e7e1782314b316a6331664fc13f84",
+      "signal": 1,
+      "verifierBuildHash": "0x708b4a238608d1ce307042c95d99c523368ae73706ad52199ce8c7e6d4f23092",
+      "verificationRecordDigest": "0x503c198e8e0b78df9bb2089bee9a00e0c14dcee5d0a137c98c345357263239ee",
+      "verifiedAt": 2000000000,
+      "expiresAt": 2000000800,
+      "digest": "0xb4931a2003e8543ceb679eba4f8e77aa58b360f03e782e35dc39d772a5aac6fe"
+    },
+    {
+      "intentId": "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5",
+      "proofDigest": "0x6cebd9d668c67e3b30f207381e200c4e782539ef7ab784938d0caa0fa0ea76bd",
+      "manifestDigest": "0x0034ab1c2d417442730b98442e3347e3d38a893058160c19e03f9c56d489f774",
+      "circuitVersionHash": "0x8f90c318cd4401ff41d6302fd27430b0b33542fc85b26c6bcfa7b9f4b4330778",
+      "modelVersionHash": "0xfb496a062aae33539806d7f4b09be17ee4029ef70c5a30c92819e72706bdc751",
+      "publicInstancesDigest": "0x3f225ad3908e54c88625ba9573600fe88a9bd281bd8acc0507b30c2f7d53e87f",
+      "signal": 1,
+      "verifierBuildHash": "0x708b4a238608d1ce307042c95d99c523368ae73706ad52199ce8c7e6d4f23092",
+      "verificationRecordDigest": "0x3ac6f235dd451a96908f2c4be01dbbf37139d479764f254f548d6477b03fc443",
+      "verifiedAt": 2000000000,
+      "expiresAt": 2000000800,
+      "digest": "0xc9796e79890b166842d8e7665233cd2a447f55e992091dfdbaf39a9217fdd8b1"
+    },
+    {
+      "intentId": "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0",
+      "proofDigest": "0x5c8f87f61d1fdc9888f3c819f0dd3ec9d21eb15df6d6692b6ccb8e8cfa995954",
+      "manifestDigest": "0x0034ab1c2d417442730b98442e3347e3d38a893058160c19e03f9c56d489f774",
+      "circuitVersionHash": "0x8f90c318cd4401ff41d6302fd27430b0b33542fc85b26c6bcfa7b9f4b4330778",
+      "modelVersionHash": "0xfb496a062aae33539806d7f4b09be17ee4029ef70c5a30c92819e72706bdc751",
+      "publicInstancesDigest": "0xadd355a8f9316a9f8d190ab431a0c3742d9b603541c1f31b97ae51cdd1a8d351",
+      "signal": 2,
+      "verifierBuildHash": "0x708b4a238608d1ce307042c95d99c523368ae73706ad52199ce8c7e6d4f23092",
+      "verificationRecordDigest": "0x542a4a2136cf03b5a6ae3a379cbce191ef8b6f2891c122c25a8d6671e69c7a28",
+      "verifiedAt": 2000000000,
+      "expiresAt": 2000000800,
+      "digest": "0x91fb9d17313bb6c04c4a517fc31267953df07cd1fc845dce4a2a6e9b578ff1a5"
+    }
+  ],
+  "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+  "intentChecks": [
+    {
+      "intentId": "0x6d2aff3c303b0b768b90c015b4d498c6e611da8ae31a1a0f8c985eacf75ad94b",
+      "intentDigest": "0xe00aa03c737616120546170ac05b095944310a064161dc5dda6af6706be7df2f",
+      "proofEvidenceDigest": "0xb4931a2003e8543ceb679eba4f8e77aa58b360f03e782e35dc39d772a5aac6fe",
+      "recoveredSigner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+      "signal": 1,
+      "side": 0,
+      "quantityBaseAtoms": 600000000,
+      "limitPriceQuoteAtomsPerBaseAtom": 660,
+      "nonce": 7,
+      "intentDeadline": 2000000900,
+      "policyVersionHash": "0x344f29dff7410f6e27f260264fa164043f90bc12ac2409b7f41a4cbdb9180092",
+      "outcome": 1,
+      "digest": "0xe544b8d3d23f80e2fe96e3d07c4a942efdf1116d2504fa7c11ee1e519e86997b"
+    },
+    {
+      "intentId": "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5",
+      "intentDigest": "0x092ef3970b7bd0b8f3f9da6514ee78f4099ee07dcadb20d7f8e836398015e4b6",
+      "proofEvidenceDigest": "0xc9796e79890b166842d8e7665233cd2a447f55e992091dfdbaf39a9217fdd8b1",
+      "recoveredSigner": "0x5CbDd86a2FA8Dc4bDdd8a8f69dBa48572EeC07FB",
+      "signal": 1,
+      "side": 0,
+      "quantityBaseAtoms": 400000000,
+      "limitPriceQuoteAtomsPerBaseAtom": 650,
+      "nonce": 9,
+      "intentDeadline": 2000000900,
+      "policyVersionHash": "0x344f29dff7410f6e27f260264fa164043f90bc12ac2409b7f41a4cbdb9180092",
+      "outcome": 1,
+      "digest": "0x66ab97381b8a0a657cdf410858ebb00e4ac95f32db024c2504acc680c0ec100c"
+    },
+    {
+      "intentId": "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0",
+      "intentDigest": "0xbeab234006ef9ebd6a3ebeba9547e527ea70717db68043fef77040082109173e",
+      "proofEvidenceDigest": "0x91fb9d17313bb6c04c4a517fc31267953df07cd1fc845dce4a2a6e9b578ff1a5",
+      "recoveredSigner": "0x7564105E977516C53bE337314c7E53838967bDaC",
+      "signal": 2,
+      "side": 1,
+      "quantityBaseAtoms": 800000000,
+      "limitPriceQuoteAtomsPerBaseAtom": 640,
+      "nonce": 5,
+      "intentDeadline": 2000000900,
+      "policyVersionHash": "0x344f29dff7410f6e27f260264fa164043f90bc12ac2409b7f41a4cbdb9180092",
+      "outcome": 1,
+      "digest": "0xe7cc5bdfedc1f017af66f1acf0eb0ff0869bbb78b49a2566247adbd89457ec41"
+    }
+  ],
+  "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+  "fills": [
+    {
+      "fillIndex": 0,
+      "buyIntentId": "0x6d2aff3c303b0b768b90c015b4d498c6e611da8ae31a1a0f8c985eacf75ad94b",
+      "sellIntentId": "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0",
+      "quantityBaseAtoms": 480000000,
+      "priceQuoteAtomsPerBaseAtom": 645,
+      "quoteAmountAtoms": 309600000000
+    },
+    {
+      "fillIndex": 1,
+      "buyIntentId": "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5",
+      "sellIntentId": "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0",
+      "quantityBaseAtoms": 320000000,
+      "priceQuoteAtomsPerBaseAtom": 645,
+      "quoteAmountAtoms": 206400000000
+    }
+  ],
+  "fillLeaves": [
+    "0x65151e0f5b7b8e68c2ac9fe6db1f6465584e58eda9b3f9a517832d1f2f20e3e4",
+    "0x6abf0e8882fe713292fff50780251e3cfa54fe91b60910f404a5ce01eb892336"
+  ],
+  "fillsRoot": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+  "batch": {
+    "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+    "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+    "baseToken": "0x2000000000000000000000000000000000000002",
+    "quoteToken": "0x3000000000000000000000000000000000000003",
+    "clearingPriceQuoteAtomsPerBaseAtom": 645,
+    "totalBaseAtoms": 800000000,
+    "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+    "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+    "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+    "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+    "deadline": 2000000800,
+    "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+  },
+  "allocation": {
+    "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+    "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+    "allocationDigest": "0x37796cc04c65f6fea8b7c43cde4ea7f5a46d2efe09d7bd6f91ccac0bbf0b66f6",
+    "side": 0,
+    "baseDebitAtoms": 0,
+    "baseCreditAtoms": 480000000,
+    "quoteDebitAtoms": 309600000000,
+    "quoteCreditAtoms": 0,
+    "maxPayAtoms": 396000000000,
+    "minReceiveAtoms": 450000000,
+    "nonce": 8,
+    "deadline": 2000000700
+  },
+  "permit": {
+    "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+    "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+    "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+    "permitNonce": 12,
+    "issuedAt": 2000000000,
+    "deadline": 2000000600
+  },
+  "digests": {
+    "IntentV2": "0xe00aa03c737616120546170ac05b095944310a064161dc5dda6af6706be7df2f",
+    "BatchV2": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+    "UserAllocationApprovalV2": "0xb3fe8867af92f25ebc6811a403a851b76aa60e2c0d6fa1776e0dec3d9a94ce4c",
+    "BatchPermitV2": "0x6eed3fac1540225d1c491100db8586ac0b1d2f42f1d8b2b00be6458a4829f5b9"
+  },
+  "signatures": {
+    "intents": {
+      "0x6d2aff3c303b0b768b90c015b4d498c6e611da8ae31a1a0f8c985eacf75ad94b": "0xd072f4c51c0033b9a665b491c37a818aa2e78607be79a0fd309d162c10931c3f35903f0c77d501b846f7cc967d08ecd695400e32bbe1e57d3579f4f9891d6d841b",
+      "0x7394603da937e112e7b78c2725f727a10c243d00725099e0a63d4a9e8612eae5": "0x7388a5bd87b6b1014f79257af6dd18328da8c9ce94d98d9b0103f765cec1d7373e7eab9a8a7377e94fdd26e16dfe8d7e2f3e939cb789d0f4166e20f23be4d7761c",
+      "0x56ea22effaef7918c4ae477867cbdd11817b666541caacf16000e82aea4374a0": "0x786e142eb6f7dac4026d5e39b9e94feb512b0e29c9fdc7276889a814bc592d4b5d348fbe5159ff7c07450f1b40a672ca24b521e50164103bd18d0acb8ec83a941b"
+    },
+    "UserAllocationApprovalV2": "0x76e4841c4407604b644927be3a971e81ceec7fffa6661e55942b0c76fe4d61df686f8c0241d41805437e3699109641494fedf41ed7f6c28edc1a594dcfe5602e1c",
+    "BatchPermitV2": "0xb44d04b00b9ca5c95cd2372b7ba2473bca59bfe20bb4b82c27d7ad8f11d412a06914c3ae84998c98d023ea54f695f8d5d6250e3459ac0a8a03612fc1f2b0fff11c"
+  },
+  "mutationVectors": [
+    {
+      "name": "chainId",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31338,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0x5cee8f802ee19a0bda93d44fa8f07b5ab05bc3dbaec11aa181ffdaeb5faf6ee5"
+    },
+    {
+      "name": "verifyingContract",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x4000000000000000000000000000000000000004"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0x1920dd412b0ebfaf6978ce244d2e62e4a53ddc494151b6ee18323927cacbc3ad"
+    },
+    {
+      "name": "baseToken",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x5000000000000000000000000000000000000005",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0xe1f9f6b64eed49dccac50b2e62b34a4957910b31aa2763303744919e4040c37d"
+    },
+    {
+      "name": "totalBaseAtoms",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000001,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0xf346c0423fec7dde9b1337ead3743e743a36bf3f3b404da9c1c427a73e1786d7"
+    },
+    {
+      "name": "minReceiveAtoms",
+      "primaryType": "UserAllocationApprovalV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+        "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+        "allocationDigest": "0x37796cc04c65f6fea8b7c43cde4ea7f5a46d2efe09d7bd6f91ccac0bbf0b66f6",
+        "side": 0,
+        "baseDebitAtoms": 0,
+        "baseCreditAtoms": 480000000,
+        "quoteDebitAtoms": 309600000000,
+        "quoteCreditAtoms": 0,
+        "maxPayAtoms": 396000000000,
+        "minReceiveAtoms": 450000001,
+        "nonce": 8,
+        "deadline": 2000000700
+      },
+      "digest": "0xfe761510f604081c224a6ae095494d0a334f054d20a8ad5177d4d48d607511cb"
+    },
+    {
+      "name": "batchId",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x6666666666666666666666666666666666666666666666666666666666666666",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0x3368a25727fd6ab33edc58b3af70caf9ec32d5b37c095775fbda8c62ff79f286"
+    },
+    {
+      "name": "proofEvidenceRoot",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x7777777777777777777777777777777777777777777777777777777777777777",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0x094d4d84441761bd34b69b7bde7cac7a342b52cf0ed871242074f156884ee7db"
+    },
+    {
+      "name": "intentCheckRoot",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0x8888888888888888888888888888888888888888888888888888888888888888",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0x00f875057acd57e0577fbdf10549758ac95dd28a738dd583e8dcbc356334ce59"
+    },
+    {
+      "name": "deadline",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb8a17ac3b2b5cca634a5e789fdae089d7b8e8880ed4d651474dffd64b819d8a",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000799,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0xe9c8cea68dae13a9c8b4a0e7c43fa8d461ebd6b3c022312629b25a9a272b5de9"
+    },
+    {
+      "name": "allocationNonce",
+      "primaryType": "UserAllocationApprovalV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchHash": "0x12575b7a15e6f63cb41ccb1bd9cbc12f33eda1e7557e9a6005e3c6f6826a8c6b",
+        "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+        "allocationDigest": "0x37796cc04c65f6fea8b7c43cde4ea7f5a46d2efe09d7bd6f91ccac0bbf0b66f6",
+        "side": 0,
+        "baseDebitAtoms": 0,
+        "baseCreditAtoms": 480000000,
+        "quoteDebitAtoms": 309600000000,
+        "quoteCreditAtoms": 0,
+        "maxPayAtoms": 396000000000,
+        "minReceiveAtoms": 450000000,
+        "nonce": 9,
+        "deadline": 2000000700
+      },
+      "digest": "0x3587738aa91860a583c9fb541f01c78e856382022b546f64aa6bebfb103b3882"
+    },
+    {
+      "name": "sameOwnerRepeatedNonceDifferentBatch",
+      "primaryType": "UserAllocationApprovalV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchHash": "0x9999999999999999999999999999999999999999999999999999999999999999",
+        "owner": "0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A",
+        "allocationDigest": "0x37796cc04c65f6fea8b7c43cde4ea7f5a46d2efe09d7bd6f91ccac0bbf0b66f6",
+        "side": 0,
+        "baseDebitAtoms": 0,
+        "baseCreditAtoms": 480000000,
+        "quoteDebitAtoms": 309600000000,
+        "quoteCreditAtoms": 0,
+        "maxPayAtoms": 396000000000,
+        "minReceiveAtoms": 450000000,
+        "nonce": 8,
+        "deadline": 2000000700
+      },
+      "digest": "0x99d24b09c39727c1d4d865b8c804ca110b2c82ab719442cdc5894d9bc47fd553"
+    },
+    {
+      "name": "fillQuantity",
+      "primaryType": "BatchV2",
+      "domain": {
+        "name": "CipherMeshSC6113",
+        "version": "2",
+        "chainId": 31337,
+        "verifyingContract": "0x1000000000000000000000000000000000000001"
+      },
+      "message": {
+        "batchId": "0x74b5802c254b5de24a757fda67ac173878e91d79c7de3c8dfb00aaa425c8448c",
+        "pairId": "0x74feead4b03ab028343190e462dce460fe78c4605c5d329731a873143c068459",
+        "baseToken": "0x2000000000000000000000000000000000000002",
+        "quoteToken": "0x3000000000000000000000000000000000000003",
+        "clearingPriceQuoteAtomsPerBaseAtom": 645,
+        "totalBaseAtoms": 800000000,
+        "fillsHash": "0xfb7211860e3c6dda71ca7ed22bb1ae3ca5b4ae9d4739f6ab24da3f0d5ba54dc0",
+        "intentRoot": "0x81e1cf6c8fd67571d1e89149e1e398fc1377d45eabd1cc85ea42ce53c64e88e1",
+        "proofEvidenceRoot": "0x5e7cdf90cd52a54e9f1040ab13d52c14bd40806963ebc0adf64d884ee131ae9a",
+        "intentCheckRoot": "0xfa74ffd9ca1732a294183eb4ed9ad3afbc1f760a5682af9845c4e73284b7a70a",
+        "deadline": 2000000800,
+        "matcherVersion": "0xaac510fc40d96f0206552baf1b6143b4cda2c976752bfd0fbf0f6e128e32d339"
+      },
+      "digest": "0x5627e75dabb868e5b29bd88e584f8eb468058f6b224aa229144fa1531f181b37"
+    }
+  ]
+}

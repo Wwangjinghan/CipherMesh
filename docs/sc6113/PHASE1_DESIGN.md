@@ -10,6 +10,12 @@ cryptographically binds receipt fields to an intent. The current EZKL circuit
 proves its public Bollinger input/output relation; intent matching is a
 separate service/application check.
 
+**Phase 2B protocol amendment:** `PHASE2B_PROTOCOL.md` freezes the isolated V2
+typed fields, domain, integer price unit, fill-root encoding and digest vectors.
+Where this earlier proposal differs—especially the token-price scale and
+canonical hash details—the Phase 2B amendment is authoritative. V1 and main
+CipherMesh paths remain unchanged.
+
 ## 1. Audit basis and reuse map
 
 Audit was performed on `feat/sc6113-private-batch-settlement` at baseline
