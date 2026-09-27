@@ -225,6 +225,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md),
 - [Database migrations](docs/DATABASE_MIGRATIONS.md)
 - [Sepolia test-asset demo](docs/testnet/SEPOLIA_DEMO.md)
 - [Testnet claims and limitations](docs/testnet/CLAIMS_AND_LIMITATIONS.md)
+- [SC6113 Phase 1 design: private batch settlement DApp](docs/sc6113/PHASE1_DESIGN.md)
 - [Evaluation](docs/EVALUATION.md)
 - [Interview guide](docs/INTERVIEW_GUIDE.md)
 
