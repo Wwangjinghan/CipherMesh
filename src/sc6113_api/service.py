@@ -108,6 +108,8 @@ class IdempotencyStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        from .lifecycle import ensure_schema
+        ensure_schema(self.path)
         with self._connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS sc6113_requests (
@@ -148,6 +150,9 @@ class IdempotencyStore:
                 db.rollback()
                 raise SC6113ServiceError("IDEMPOTENCY_KEY_REUSED", "idempotency", 409)
             if row["state"] == "SUCCEEDED":
+                if row["response_json"] is None:
+                    db.rollback()
+                    raise SC6113ServiceError("IDEMPOTENCY_RESULT_EXPIRED", "idempotency", 410)
                 db.commit()
                 return "CACHED", json.loads(row["response_json"])
             if row["started_at"] + self.LEASE_SECONDS <= now:
@@ -167,7 +172,7 @@ class IdempotencyStore:
                 if reservation and reservation["expires_at"] > now and reservation["batch_id"].lower() != intent["_batch_id"].lower():
                     raise SC6113ServiceError("INTENT_NONCE_PENDING", "intent_check", 409)
 
-    def complete(self, key: str, request_digest: str, response: dict, evidence: list[dict], intents: list[dict], reservation_expiry: int, now: int) -> None:
+    def complete(self, key: str, request_digest: str, response: dict, evidence: list[dict], intents: list[dict], reservation_expiry: int, now: int, lifecycle_record: dict | None = None) -> None:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             for record, intent in zip(evidence, intents, strict=True):
@@ -186,6 +191,13 @@ class IdempotencyStore:
             if cursor.rowcount != 1:
                 db.rollback()
                 raise SC6113ServiceError("IDEMPOTENCY_LEASE_LOST", "permit", 409, True)
+            if lifecycle_record is not None:
+                from .lifecycle import BatchLifecycle
+                BatchLifecycle.persist_prepared(
+                    db, response["chainId"], response["settlementContract"], lifecycle_record, now,
+                )
+            db.execute("UPDATE sc6113_attempts SET state='AWAITING_USER_SIGNATURES',error_code=NULL,updated_at=? WHERE idempotency_key=?",
+                       (now, key))
             db.commit()
 
     def release(self, key: str, request_digest: str) -> None:
@@ -274,6 +286,8 @@ class SC6113BatchService:
         self.chain_reader = chain_reader or V2ChainReader(config)
         self.store = idempotency_store or IdempotencyStore(config.database_path)
         self.worker_factory = worker_factory or self._make_worker
+        from .lifecycle import BatchLifecycle
+        self.lifecycle = BatchLifecycle(config)
 
     def _make_worker(self):
         client = EzklWorkerClient(
@@ -297,11 +311,14 @@ class SC6113BatchService:
             if claim == "CACHED":
                 return cached, True
             claimed = True
+            self.lifecycle.start_attempt(key, request_digest)
             response = self._prepare_owner(key, request_digest, proofs, intents)
             return response, False
         except Exception as exc:
             if claimed:
                 self.store.release(key, request_digest)
+                failure = exc.code if isinstance(exc, SC6113ServiceError) else "INTERNAL_ERROR"
+                self.lifecycle.attempt_state(key, "REJECTED", failure)
             if isinstance(exc, SC6113ServiceError):
                 failure_stage, error_code = exc.stage, exc.code
             else:
@@ -416,10 +433,16 @@ class SC6113BatchService:
                 "workerEnvironmentDigest": str(result.metadata.get("worker_environment_digest", "")),
             })
 
+        self.lifecycle.attempt_state(key, "MATCH_PENDING")
         # The timestamp is read after every worker returned success, and is a
         # chain time, so it cannot be ahead of the settlement chain clock.
         evidence_verified_at = self.chain_reader.connect().block_timestamp
         accepted, match_intents = self._check_signed_intents(intents, chain, expected_pair)
+        ordered = sorted(zip(accepted, verified, match_intents, strict=True),
+                         key=lambda row: bytes.fromhex(row[0]["intentId"].removeprefix("0x")))
+        accepted = [row[0] for row in ordered]
+        verified = [row[1] for row in ordered]
+        match_intents = [row[2] for row in ordered]
         if len({item["owner"].lower() for item in accepted}) != len(accepted):
             raise SC6113ServiceError("DUPLICATE_OWNER_INTENT", "intent_check")
         for intent, evidence in zip(accepted, verified, strict=True):
@@ -569,7 +592,14 @@ class SC6113BatchService:
             "verifierEpoch": chain.verifier_epoch,
             "proofClaim": "Real EZKL Bollinger signal verified off chain; intent association and policy checks are service-side application checks, not circuit constraints.",
         }
-        self.store.complete(key, request_digest, response, evidence_rows, accepted, expiry, permit_now)
+        lifecycle_record = {
+            "batch": batch, "batchHash": batch_hash, "fills": fill_rows,
+            "intents": [{"intent": {field: row[field] for field in INTENT_FIELDS}, "signature": row["_signature"]} for row in accepted],
+            "proofEvidence": evidence_rows, "intentChecks": check_rows,
+            "allocations": approval_rows, "batchPermit": permit, "serviceSignature": signature,
+        }
+        lifecycle_record["idempotencyKey"] = key
+        self.store.complete(key, request_digest, response, evidence_rows, accepted, expiry, permit_now, lifecycle_record)
         logger.info("sc6113_audit", extra={
             "phase": "permit_issued", "batch_id": batch_id, "batch_hash": batch_hash,
             "proof_root": proof_root, "check_root": check_root, "intent_ids": [row["intentId"] for row in accepted],
@@ -657,5 +687,6 @@ class SC6113BatchService:
                 "quoteDebitAtoms": quote_debit, "quoteCreditAtoms": quote_credit,
                 "maxPayAtoms": intent["maxPayAtoms"], "minReceiveAtoms": intent["minReceiveAtoms"],
                 "nonce": nonce, "deadline": batch_deadline + self.config.permit_grace_seconds,
+                "intentId": intent["intentId"],
             })
         return result

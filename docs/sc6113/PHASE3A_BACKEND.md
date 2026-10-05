@@ -121,6 +121,6 @@ The success test is real EZKL proof generation and verification, but the current
 
 ## Next phases
 
-- **Phase 3B:** persist proposal lifecycle beyond the local idempotency store, expose status/retry/cancel/query APIs, reconcile signed allocation submissions, and index V2 settlement/revocation events for history.
+- **Phase 3B:** see [PHASE3B_LIFECYCLE.md](PHASE3B_LIFECYCLE.md) for persisted proposal lifecycle, allocation signature collection, controlled submission/calldata, receipt reconciliation and V2 event history.
 - **Phase 4:** browser intent submission, batch/fill display, per-user allocation review, MetaMask signing/allowance/settlement controls, and transaction status/history UI.
 - **Phase 5:** broaden adversarial API and end-to-end tests, testnet deployment and verification, screenshots/video/report evidence, and document the remaining service trust/UNSAFE limitations.

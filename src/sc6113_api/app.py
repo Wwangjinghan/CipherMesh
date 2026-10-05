@@ -6,6 +6,7 @@ import re
 
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
+from web3 import Web3
 
 from .config import SC6113Config
 from .service import SC6113BatchService, SC6113ServiceError
@@ -60,6 +61,60 @@ def create_app(config: SC6113Config | None = None, service: SC6113BatchService |
                 "batch_id": None, "batch_hash": None, "intent_ids": intent_ids,
             })
             return jsonify({"errorCode": "INTERNAL_ERROR", "stage": "internal", "retryable": True}), 500
+
+    @app.errorhandler(SC6113ServiceError)
+    def sc6113_error(exc):
+        return jsonify({"errorCode": exc.code, "stage": exc.stage, "retryable": exc.retryable}), exc.status
+
+    @app.get("/api/sc6113/batches/<batch_id>")
+    def batch_status(batch_id):
+        return jsonify(service.lifecycle.status(batch_id))
+
+    @app.get("/api/sc6113/requests/<idempotency_key>")
+    def request_status(idempotency_key):
+        return jsonify(service.lifecycle.request_status(idempotency_key))
+
+    @app.get("/api/sc6113/batches/<batch_id>/allocations/<owner>")
+    def allocation_for_wallet(batch_id, owner):
+        if not Web3.is_address(owner):
+            return jsonify({"errorCode": "ALLOCATION_OWNER_INVALID", "stage": "allocation_query", "retryable": False}), 400
+        return jsonify(service.lifecycle.allocation_package(batch_id, Web3.to_checksum_address(owner)))
+
+    @app.post("/api/sc6113/batches/<batch_id>/allocations/<owner>/signature")
+    def submit_allocation_signature(batch_id, owner):
+        payload = request.get_json(silent=True)
+        if not request.is_json or not isinstance(payload, dict) or set(payload) != {"signature"}:
+            return jsonify({"errorCode": "REQUEST_SCHEMA_INVALID", "stage": "allocation_signature", "retryable": False}), 400
+        if not Web3.is_address(owner):
+            return jsonify({"errorCode": "ALLOCATION_OWNER_INVALID", "stage": "allocation_signature", "retryable": False}), 400
+        return jsonify(service.lifecycle.submit_allocation_signature(batch_id, Web3.to_checksum_address(owner), payload["signature"]))
+
+    @app.post("/api/sc6113/batches/<batch_id>/allocations/<owner>/decline")
+    def decline_allocation(batch_id, owner):
+        payload = request.get_json(silent=True)
+        if not request.is_json or not isinstance(payload, dict) or set(payload) != {"deadline", "signature"}:
+            return jsonify({"errorCode": "REQUEST_SCHEMA_INVALID", "stage": "decline", "retryable": False}), 400
+        if not Web3.is_address(owner):
+            return jsonify({"errorCode": "DECLINE_OWNER_INVALID", "stage": "decline", "retryable": False}), 400
+        return jsonify(service.lifecycle.decline(batch_id, Web3.to_checksum_address(owner), payload["deadline"], payload["signature"]))
+
+    @app.get("/api/sc6113/batches/<batch_id>/calldata")
+    def batch_calldata(batch_id):
+        return jsonify(service.lifecycle.calldata(batch_id))
+
+    @app.post("/api/sc6113/batches/<batch_id>/submit")
+    def submit_batch(batch_id):
+        return jsonify(service.lifecycle.submit(batch_id))
+
+    @app.post("/api/sc6113/indexer/sync")
+    def sync_indexer():
+        return jsonify(service.lifecycle.sync_indexer())
+
+    @app.get("/api/sc6113/history/<owner>")
+    def owner_history(owner):
+        if not Web3.is_address(owner):
+            return jsonify({"errorCode": "HISTORY_OWNER_INVALID", "stage": "history", "retryable": False}), 400
+        return jsonify(service.lifecycle.history(Web3.to_checksum_address(owner)))
 
     return app
 

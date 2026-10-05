@@ -227,6 +227,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md),
 - [Testnet claims and limitations](docs/testnet/CLAIMS_AND_LIMITATIONS.md)
 - [SC6113 Phase 1 design: private batch settlement DApp](docs/sc6113/PHASE1_DESIGN.md)
 - [SC6113 Phase 2A EZKL feasibility report](docs/sc6113/PHASE2A_EZKL_FEASIBILITY.md)
+- [SC6113 Phase 3B Flask lifecycle and V2 history](docs/sc6113/PHASE3B_LIFECYCLE.md)
 - [Evaluation](docs/EVALUATION.md)
 - [Interview guide](docs/INTERVIEW_GUIDE.md)
 

@@ -7,12 +7,14 @@ import os
 import socket
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from eth_account import Account
+from eth_account.messages import encode_typed_data
 from eth_utils import keccak
 from web3 import Web3
 
@@ -68,8 +70,12 @@ def real_batch(tmp_path_factory):
         accounts = w3.eth.accounts
         service_key = Account.create().key.hex()
         service_address = Account.from_key(service_key).address
-        base_address, quote_address = accounts[8], accounts[9]
+        base = _deploy(w3, _artifact("MockBTC"), (accounts[0], 20_000_000_000), accounts[0])
+        quote = _deploy(w3, _artifact("MockUSDC"), (accounts[0], 100_000_000_000_000), accounts[0])
+        base_address, quote_address = base.address, quote.address
         settlement = _deploy(w3, _artifact("CipherMeshBatchSettlementV2"), (accounts[0], base_address, quote_address, service_address), accounts[0])
+        operator_key = Account.create().key.hex()
+        operator = Account.from_key(operator_key).address
         chain_id = w3.eth.chain_id
         pair_id = settlement.functions.pairId().call().hex()
         cfg = SC6113Config(
@@ -81,6 +87,7 @@ def real_batch(tmp_path_factory):
             intent_policy_hash="0x" + keccak(text="SC6113_INTENT_POLICY_V1").hex(),
             policy_version_hash="0x" + keccak(text="SC6113_SIGNAL_DIRECTION_V1").hex(),
             allow_unsafe_ezkl=os.getenv("SC6113_ALLOW_UNSAFE_EZKL") == "1", batch_ttl_seconds=600,
+            operator_private_key=operator_key, operator_submission_enabled=True,
         )
         client = EzklWorkerClient(artifact_root=cfg.artifact_root, timeout_seconds=180)
         buys = [3100.0 + 5.0 * math.sin(i) for i in range(19)] + [2800.0]
@@ -89,6 +96,12 @@ def real_batch(tmp_path_factory):
         assert all(proofs)
         now = w3.eth.get_block("latest")["timestamp"]
         wallets = [Account.create() for _ in range(3)]
+        for wallet in [*wallets, Account.from_key(operator_key)]:
+            w3.eth.wait_for_transaction_receipt(w3.eth.send_transaction({"from": accounts[0], "to": wallet.address, "value": 10**18}))
+        for wallet in wallets[:2]:
+            w3.eth.wait_for_transaction_receipt(base.functions.transfer(wallet.address, 1_000_000).transact({"from": accounts[0]}))
+            w3.eth.wait_for_transaction_receipt(quote.functions.transfer(wallet.address, 1_000_000_000_000).transact({"from": accounts[0]}))
+        w3.eth.wait_for_transaction_receipt(base.functions.transfer(wallets[2].address, 1_000_000_000).transact({"from": accounts[0]}))
         specs = [
             (0, 600_000_000, 660, 400_000_000_000, 450_000_000),
             (0, 400_000_000, 650, 270_000_000_000, 300_000_000),
@@ -109,7 +122,8 @@ def real_batch(tmp_path_factory):
             intents.append({"intent": row, "signature": "0x" + signature, "proofHex": proofs[i]})
         app = create_app(cfg)
         try:
-            yield {"app": app, "cfg": cfg, "intents": intents, "proofs": proofs, "wallets": wallets, "w3": w3, "contract": settlement, "process": process}
+            yield {"app": app, "cfg": cfg, "intents": intents, "proofs": proofs, "wallets": wallets, "w3": w3,
+                   "base": base, "quote": quote, "operator": operator, "contract": settlement, "process": process}
         finally:
             process.terminate()
             process.wait(timeout=10)
@@ -146,7 +160,115 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
     assert recovered.lower() == result["verifierSigner"].lower()
     assert client.post("/api/sc6113/batches/prepare", json=payload).json == result
     assert client.post("/api/sc6113/batches/prepare", json=payload).headers["Idempotency-Replayed"] == "true"
-    print(f"SC6113 real proof batch: 3 proofs, 2 fills, 1 permit; elapsed={elapsed:.2f}s")
+    batch_id = result["batch"]["batchId"]
+    batch_url = f"/api/sc6113/batches/{batch_id}"
+
+    # A second durable Flask store runs the same genuine proof batch with no
+    # ERC-20 allowances. The mined revert must leave every token/nonce/batch
+    # unchanged before the successful proposal is submitted below.
+    failed_db = real_batch["cfg"].database_path.parent / "failed-relay.sqlite3"
+    failed_client = create_app(replace(real_batch["cfg"], database_path=failed_db)).test_client()
+    failed_prepare = failed_client.post("/api/sc6113/batches/prepare", json=payload)
+    assert failed_prepare.status_code == 200, failed_prepare.json
+    failed_url = f"/api/sc6113/batches/{batch_id}"
+    for wallet in real_batch["wallets"]:
+        package = failed_client.get(f"{failed_url}/allocations/{wallet.address}").json
+        signature = Account.sign_message(encode_typed_data(full_message=package["allocationTypedData"]), wallet.key).signature.hex()
+        signed_response = failed_client.post(f"{failed_url}/allocations/{wallet.address}/signature", json={"signature": "0x" + signature})
+        assert signed_response.status_code == 200
+    failed_before = ([real_batch["base"].functions.balanceOf(w.address).call() for w in real_batch["wallets"]],
+                     [real_batch["quote"].functions.balanceOf(w.address).call() for w in real_batch["wallets"]])
+    failed_tx = failed_client.post(f"{failed_url}/submit")
+    assert failed_tx.status_code == 200 and failed_tx.json["status"] == "FAILED_ONCHAIN", failed_tx.json
+    assert failed_tx.json["errorCode"] == "TX_REVERTED"
+    assert real_batch["w3"].eth.get_transaction_receipt(failed_tx.json["txHash"]).status == 0
+    assert ([real_batch["base"].functions.balanceOf(w.address).call() for w in real_batch["wallets"]],
+            [real_batch["quote"].functions.balanceOf(w.address).call() for w in real_batch["wallets"]]) == failed_before
+    assert real_batch["contract"].functions.batchStatus(batch_id).call() == 0
+    assert not real_batch["contract"].functions.usedIntentNonce(real_batch["wallets"][0].address, 401).call()
+    # Drop the temporary DB (the proposal contains test intents/signatures only).
+    failed_client = None
+
+    # A process restart reopens the same SQLite state and must not lose the proposal.
+    restarted = create_app(real_batch["cfg"]).test_client()
+    assert restarted.get(batch_url).json["status"] == "AWAITING_USER_SIGNATURES"
+
+    allocation_packages = [
+        restarted.get(f"{batch_url}/allocations/{wallet.address}").json
+        for wallet in real_batch["wallets"]
+    ]
+    assert all(item["allocationTypedData"]["message"]["batchHash"] == result["batchHash"] for item in allocation_packages)
+
+    # An incomplete set cannot be submitted. Wrong signer and altered-allocation
+    # signatures are checked against the server-frozen EIP-712 package.
+    assert restarted.post(f"{batch_url}/submit").status_code == 409
+    wrong = Account.sign_message(encode_typed_data(full_message=allocation_packages[0]["allocationTypedData"]), real_batch["wallets"][1].key).signature.hex()
+    rejected = restarted.post(f"{batch_url}/allocations/{real_batch['wallets'][0].address}/signature", json={"signature": "0x" + wrong})
+    assert rejected.status_code == 403 and rejected.json["errorCode"] == "ALLOCATION_SIGNER_MISMATCH"
+    altered_package = json.loads(json.dumps(allocation_packages[0]["allocationTypedData"]))
+    altered_package["message"]["baseCreditAtoms"] += 1
+    altered = Account.sign_message(encode_typed_data(full_message=altered_package), real_batch["wallets"][0].key).signature.hex()
+    rejected = restarted.post(f"{batch_url}/allocations/{real_batch['wallets'][0].address}/signature", json={"signature": "0x" + altered})
+    assert rejected.status_code == 403 and rejected.json["errorCode"] == "ALLOCATION_SIGNER_MISMATCH"
+
+    def sign_and_submit(pair):
+        wallet, package = pair
+        signature = Account.sign_message(encode_typed_data(full_message=package["allocationTypedData"]), wallet.key).signature.hex()
+        return restarted.post(f"{batch_url}/allocations/{wallet.address}/signature", json={"signature": "0x" + signature})
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        signed_responses = list(pool.map(sign_and_submit, zip(real_batch["wallets"], allocation_packages, strict=True)))
+    assert all(response.status_code == 200 for response in signed_responses)
+    wallet0_signature = Account.sign_message(encode_typed_data(full_message=allocation_packages[0]["allocationTypedData"]), real_batch["wallets"][0].key).signature.hex()
+    duplicate_signature = restarted.post(f"{batch_url}/allocations/{real_batch['wallets'][0].address}/signature", json={"signature": "0x" + wallet0_signature})
+    assert duplicate_signature.status_code == 200 and duplicate_signature.json["status"] == "READY_TO_SUBMIT"
+    state = restarted.get(batch_url).json
+    assert state["status"] == "READY_TO_SUBMIT" and state["signedCount"] == 3
+    assert restarted.get(f"{batch_url}/calldata").status_code == 200
+
+    # User wallets grant independent ERC-20 allowance; operator has its own funded key.
+    for wallet in real_batch["wallets"][:2]:
+        approve = real_batch["quote"].functions.approve(real_batch["contract"].address, 10**12).build_transaction({
+            "from": wallet.address, "nonce": real_batch["w3"].eth.get_transaction_count(wallet.address),
+            "chainId": real_batch["w3"].eth.chain_id, "gas": 150_000, "gasPrice": real_batch["w3"].eth.gas_price,
+        })
+        signed = Account.sign_transaction(approve, wallet.key)
+        tx_hash = real_batch["w3"].eth.send_raw_transaction(signed.raw_transaction)
+        assert real_batch["w3"].eth.wait_for_transaction_receipt(tx_hash).status == 1
+    seller = real_batch["wallets"][2]
+    approve = real_batch["base"].functions.approve(real_batch["contract"].address, 1_000_000_000).build_transaction({
+        "from": seller.address, "nonce": real_batch["w3"].eth.get_transaction_count(seller.address),
+        "chainId": real_batch["w3"].eth.chain_id, "gas": 150_000, "gasPrice": real_batch["w3"].eth.gas_price,
+    })
+    signed = Account.sign_transaction(approve, seller.key)
+    tx_hash = real_batch["w3"].eth.send_raw_transaction(signed.raw_transaction)
+    assert real_batch["w3"].eth.wait_for_transaction_receipt(tx_hash).status == 1
+
+    before_base = [real_batch["base"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
+    before_quote = [real_batch["quote"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        submits = list(pool.map(lambda _: restarted.post(f"{batch_url}/submit"), range(2)))
+    assert all(response.status_code == 200 for response in submits)
+    submitted = [response.json for response in submits]
+    assert submitted[0]["txHash"] == submitted[1]["txHash"]
+    tx_receipt = real_batch["w3"].eth.wait_for_transaction_receipt(submitted[0]["txHash"], timeout=20)
+    assert tx_receipt.status == 1
+    assert restarted.get(batch_url).json["status"] in ("MINED", "CONFIRMED")
+    assert restarted.post("/api/sc6113/indexer/sync").status_code == 200
+    confirmed = restarted.get(batch_url).json
+    assert confirmed["status"] == "CONFIRMED"
+    after_base = [real_batch["base"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
+    after_quote = [real_batch["quote"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
+    assert [a - b for a, b in zip(after_base, before_base, strict=True)] == [480_000_000, 320_000_000, -800_000_000]
+    assert [a - b for a, b in zip(after_quote, before_quote, strict=True)] == [-309_600_000_000, -206_400_000_000, 516_000_000_000]
+    assert real_batch["contract"].functions.batchStatus(batch_id).call() == 1
+    buyer_history = restarted.get(f"/api/sc6113/history/{real_batch['wallets'][0].address}").json
+    seller_history = restarted.get(f"/api/sc6113/history/{seller.address}").json
+    assert sum(event["event"] == "FillSettled" for event in buyer_history["events"]) == 1
+    assert sum(event["event"] == "FillSettled" for event in seller_history["events"]) == 2
+    first_history = buyer_history["events"]
+    restarted.post("/api/sc6113/indexer/sync")
+    assert restarted.get(f"/api/sc6113/history/{real_batch['wallets'][0].address}").json["events"] == first_history
+    print(f"SC6113 end-to-end: 3 real proofs, 3 wallet approvals, 2 fills, settlement tx={submitted[0]['txHash']}; prepare={elapsed:.2f}s")
 
 
 def test_valid_proof_cannot_be_rebound_to_opposite_signed_intent(real_batch):
@@ -162,12 +284,16 @@ def test_valid_proof_cannot_be_rebound_to_opposite_signed_intent(real_batch):
 
 def test_valid_proof_cannot_be_rebound_to_another_valid_intent(real_batch):
     altered = json.loads(json.dumps(real_batch["intents"]))
-    row = altered[0]["intent"]
-    row["quantityBaseAtoms"] = 550_000_000
-    altered[0]["signature"] = "0x" + Account.sign_message(
-        _typed_message("IntentV2", row, real_batch["cfg"].chain_id, real_batch["cfg"].settlement_contract),
-        real_batch["wallets"][0].key,
-    ).signature.hex()
+    for index, item in enumerate(altered):
+        row = item["intent"]
+        row["nonce"] = 901 + index
+        row["intentId"] = derive_intent_id(row["owner"], row["pairId"], row["nonce"])
+        if index == 0:
+            row["quantityBaseAtoms"] = 550_000_000
+        item["signature"] = "0x" + Account.sign_message(
+            _typed_message("IntentV2", row, real_batch["cfg"].chain_id, real_batch["cfg"].settlement_contract),
+            real_batch["wallets"][index].key,
+        ).signature.hex()
     response = real_batch["app"].test_client().post("/api/sc6113/batches/prepare", json={
         "idempotencyKey": "valid-proof-rebind-0001", "intents": altered,
     })
@@ -179,6 +305,14 @@ def test_valid_proof_cannot_be_rebound_to_another_valid_intent(real_batch):
 def test_real_valid_sell_signal_mismatched_with_buyer_intent_is_rejected(real_batch):
     altered = json.loads(json.dumps(real_batch["intents"]))
     altered[0]["proofHex"] = real_batch["proofs"][3]
+    for index, item in enumerate(altered):
+        row = item["intent"]
+        row["nonce"] = 911 + index
+        row["intentId"] = derive_intent_id(row["owner"], row["pairId"], row["nonce"])
+        item["signature"] = "0x" + Account.sign_message(
+            _typed_message("IntentV2", row, real_batch["cfg"].chain_id, real_batch["cfg"].settlement_contract),
+            real_batch["wallets"][index].key,
+        ).signature.hex()
     response = real_batch["app"].test_client().post("/api/sc6113/batches/prepare", json={
         "idempotencyKey": "signal-side-mismatch-001", "intents": altered,
     })

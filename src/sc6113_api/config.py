@@ -27,6 +27,14 @@ class SC6113Config:
     batch_ttl_seconds: int = 600
     permit_grace_seconds: int = 300
     max_proof_bytes: int = 2_000_000
+    operator_private_key: str | None = None
+    operator_submission_enabled: bool = False
+    operator_gas_limit: int = 8_000_000
+    indexer_start_block: int = 0
+    indexer_confirmations: int = 1
+    indexer_chunk_size: int = 1000
+    reorg_window: int = 12
+    raw_retention_seconds: int = 604_800
 
     def __post_init__(self) -> None:
         if self.chain_id <= 0:
@@ -50,6 +58,14 @@ class SC6113Config:
             raise ValueError("SC6113_BATCH_TTL_INVALID")
         if not 0 <= self.permit_grace_seconds <= 900:
             raise ValueError("SC6113_PERMIT_GRACE_INVALID")
+        if self.operator_submission_enabled and not self.operator_private_key:
+            raise ValueError("SC6113_OPERATOR_KEY_MISSING")
+        if self.operator_gas_limit < 500_000:
+            raise ValueError("SC6113_OPERATOR_GAS_LIMIT_INVALID")
+        if self.indexer_start_block < 0 or self.indexer_confirmations < 1 or self.indexer_chunk_size < 1 or self.reorg_window < 1:
+            raise ValueError("SC6113_INDEXER_CONFIG_INVALID")
+        if self.raw_retention_seconds < 60:
+            raise ValueError("SC6113_RAW_RETENTION_INVALID")
 
     @classmethod
     def from_env(cls) -> "SC6113Config":
@@ -74,4 +90,12 @@ class SC6113Config:
             allow_unsafe_ezkl=os.getenv("SC6113_ALLOW_UNSAFE_EZKL", "").strip() == "1",
             worker_python=os.getenv("EZKL_WORKER_PYTHON"),
             worker_timeout_seconds=float(os.getenv("EZKL_WORKER_TIMEOUT_SECONDS", "180")),
+            operator_private_key=os.getenv("SC6113_OPERATOR_PRIVATE_KEY") or None,
+            operator_submission_enabled=os.getenv("SC6113_OPERATOR_SUBMISSION_ENABLED", "").strip() == "1",
+            operator_gas_limit=int(os.getenv("SC6113_OPERATOR_GAS_LIMIT", "8000000")),
+            indexer_start_block=int(os.getenv("SC6113_INDEXER_START_BLOCK", "0")),
+            indexer_confirmations=int(os.getenv("SC6113_INDEXER_CONFIRMATIONS", "1")),
+            indexer_chunk_size=int(os.getenv("SC6113_INDEXER_CHUNK_SIZE", "1000")),
+            reorg_window=int(os.getenv("SC6113_REORG_WINDOW", "12")),
+            raw_retention_seconds=int(os.getenv("SC6113_RAW_RETENTION_SECONDS", "604800")),
         )
