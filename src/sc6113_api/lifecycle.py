@@ -26,7 +26,7 @@ TRANSITIONS = {
     "SUBMITTED": {"MINED", "CONFIRMED", "FAILED_ONCHAIN", "CANCELLED"},
     "MINED": {"CONFIRMED", "FAILED_ONCHAIN", "SUBMITTED"},
     "CONFIRMED": {"SUBMITTED"},  # short reorg window: provisional finality was lost
-    "FAILED_ONCHAIN": {"SUBMITTED"},
+    "FAILED_ONCHAIN": {"SUBMITTED", "EXPIRED"},
 }
 DECLINE_TYPES = [{"name": "batchHash", "type": "bytes32"}, {"name": "owner", "type": "address"}, {"name": "deadline", "type": "uint256"}]
 SECP256K1_HALF_N = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0
@@ -37,6 +37,8 @@ def _canonical(value: Any) -> str:
 
 
 def _jsonable(value: Any):
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
     if isinstance(value, (bytes, bytearray)):
         return "0x" + bytes(value).hex()
     if isinstance(value, dict):
@@ -227,7 +229,7 @@ class BatchLifecycle:
         row = self._get(batch_id)
         self.refresh(row)
         row = self._get(batch_id)
-        if row["status"] in ("EXPIRED", "CANCELLED", "FAILED_ONCHAIN"):
+        if row["status"] in ("EXPIRED", "CANCELLED"):
             raise SC6113ServiceError("BATCH_NOT_SIGNABLE", "allocation_query", 409)
         with self.connect() as db:
             allocation = db.execute("SELECT * FROM sc6113_allocations WHERE chain_id=? AND contract=? AND batch_id=? AND owner=?",
@@ -235,26 +237,60 @@ class BatchLifecycle:
         if not allocation:
             raise SC6113ServiceError("BATCH_PARTICIPANT_NOT_FOUND", "allocation_query", 404)
         record = json.loads(row["record_json"])
+        own_intent_row = next((item for item in record["intents"]
+                               if item["intent"]["owner"].lower() == owner.lower()), None)
+        if own_intent_row is None:
+            raise SC6113ServiceError("BATCH_PARTICIPANT_NOT_FOUND", "allocation_query", 404)
+        own_intent = own_intent_row["intent"]
+        own_fills = [fill for fill in record["fills"]
+                     if fill["buyIntentId"].lower() == own_intent["intentId"].lower()
+                     or fill["sellIntentId"].lower() == own_intent["intentId"].lower()]
+        filled = sum(int(fill["quantityBaseAtoms"]) for fill in own_fills)
+        private_allocation = {
+            "intentId": own_intent["intentId"], "side": "BUY" if int(own_intent["side"]) == 0 else "SELL",
+            "originalQuantityBaseAtoms": int(own_intent["quantityBaseAtoms"]),
+            "filledQuantityBaseAtoms": filled,
+            "unfilledQuantityBaseAtoms": int(own_intent["quantityBaseAtoms"]) - filled,
+            "limitPriceQuoteAtomsPerBaseAtom": int(own_intent["limitPriceQuoteAtomsPerBaseAtom"]),
+            "clearingPriceQuoteAtomsPerBaseAtom": int(record["batch"]["clearingPriceQuoteAtomsPerBaseAtom"]),
+            "maxPayAtoms": int(own_intent["maxPayAtoms"]),
+            "minReceiveAtoms": int(own_intent["minReceiveAtoms"]),
+            "fills": [{"quantityBaseAtoms": int(fill["quantityBaseAtoms"]),
+                       "priceQuoteAtomsPerBaseAtom": int(fill["priceQuoteAtomsPerBaseAtom"]),
+                       "quoteAmountAtoms": int(fill["quoteAmountAtoms"])} for fill in own_fills],
+        }
         stored_approval = json.loads(allocation["allocation_json"])
         approval = {field["name"]: stored_approval[field["name"]] for field in TYPES["UserAllocationApprovalV2"]}
+        # JSON numbers above 2^53 lose precision in browsers. Serve every EIP-712
+        # uint as a decimal string so MetaMask receives the exact frozen value.
+        uint_fields = {field["name"] for field in TYPES["UserAllocationApprovalV2"]
+                       if field["type"].startswith("uint")}
+        approval_for_json = {key: str(value) if key in uint_fields else value
+                             for key, value in approval.items()}
+        private_for_json = {key: str(value) if key.endswith("Atoms") or key in (
+            "limitPriceQuoteAtomsPerBaseAtom", "clearingPriceQuoteAtomsPerBaseAtom") else value
+                            for key, value in private_allocation.items()}
+        private_for_json["fills"] = [{key: str(value) if key.endswith("Atoms") or key == "priceQuoteAtomsPerBaseAtom" else value
+                                       for key, value in fill.items()} for fill in private_allocation["fills"]]
         self._verify_alloc_message(record, approval)
         domain = {"name": DOMAIN_NAME, "version": DOMAIN_VERSION, "chainId": self.config.chain_id,
                   "verifyingContract": self.config.settlement_contract}
         return {
             "batchId": batch_id, "batchHash": record["batchHash"], "owner": owner,
-            "status": row["status"], "allocation": approval, "signature": allocation["signature"],
+            "status": row["status"], "allocation": approval_for_json, "privateAllocation": private_for_json,
+            "signature": allocation["signature"],
             "allocationTypedData": {"domain": domain, "primaryType": "UserAllocationApprovalV2",
                                      "types": {"EIP712Domain": [
                                          {"name": "name", "type": "string"}, {"name": "version", "type": "string"},
                                          {"name": "chainId", "type": "uint256"}, {"name": "verifyingContract", "type": "address"}],
-                                               "UserAllocationApprovalV2": TYPES["UserAllocationApprovalV2"]}, "message": approval},
+                                               "UserAllocationApprovalV2": TYPES["UserAllocationApprovalV2"]}, "message": approval_for_json},
             "declineTypedData": {"domain": domain, "primaryType": "BatchDeclineV2",
                                  "types": {"EIP712Domain": [
                                      {"name": "name", "type": "string"}, {"name": "version", "type": "string"},
                                      {"name": "chainId", "type": "uint256"}, {"name": "verifyingContract", "type": "address"}],
                                            "BatchDeclineV2": DECLINE_TYPES},
                                  "message": {"batchHash": record["batchHash"], "owner": owner,
-                                             "deadline": record["batch"]["deadline"]}},
+                                             "deadline": str(record["batch"]["deadline"])}},
         }
 
     def _verify_alloc_message(self, record: dict, approval: dict) -> str:
@@ -502,14 +538,77 @@ class BatchLifecycle:
         row = self._get(batch_id)
         self.refresh(row)
         row = self._get(batch_id)
-        if row["status"] not in ("READY_TO_SUBMIT", "SUBMITTED", "MINED", "CONFIRMED"):
+        if row["status"] not in ("READY_TO_SUBMIT", "SUBMITTED", "MINED", "CONFIRMED", "FAILED_ONCHAIN"):
             raise SC6113ServiceError("BATCH_NOT_SUBMITTABLE", "calldata", 409)
         record = json.loads(row["record_json"])
+        if row["status"] == "FAILED_ONCHAIN" and self.chain_timestamp() >= min(record["batch"]["deadline"], record["batchPermit"]["deadline"]):
+            self._transition(batch_id, "EXPIRED", error_code="BATCH_OR_PERMIT_EXPIRED")
+            raise SC6113ServiceError("BATCH_OR_PERMIT_EXPIRED", "calldata", 409)
         args = self._contract_values(record)
         _, contract = self.contract()
         data = contract.functions.settleBatch(*args)._encode_transaction_data()
         return {"chainId": self.config.chain_id, "to": Web3.to_checksum_address(self.config.settlement_contract), "value": "0", "data": data,
                 "batchId": batch_id, "batchHash": row["batch_hash"], "status": row["status"]}
+
+    def record_wallet_transaction(self, batch_id: str, owner: str, tx_hash: str) -> dict:
+        if not isinstance(tx_hash, str) or len(tx_hash.removeprefix("0x")) != 64:
+            raise SC6113ServiceError("TX_HASH_INVALID", "wallet_submission", 400)
+        try:
+            bytes.fromhex(tx_hash.removeprefix("0x"))
+        except ValueError:
+            raise SC6113ServiceError("TX_HASH_INVALID", "wallet_submission", 400) from None
+        row = self._get(batch_id)
+        with self.connect() as db:
+            participant = db.execute("SELECT 1 FROM sc6113_allocations WHERE chain_id=? AND contract=? AND batch_id=? AND owner=?",
+                                     (self.config.chain_id, self.config.settlement_contract.lower(), batch_id.lower(), owner.lower())).fetchone()
+        if not participant:
+            raise SC6113ServiceError("BATCH_PARTICIPANT_NOT_FOUND", "wallet_submission", 403)
+        if row["status"] in ("SUBMITTED", "MINED", "CONFIRMED", "FAILED_ONCHAIN") and row["tx_hash"] == tx_hash.lower():
+            return self.status(batch_id)
+        if row["status"] not in ("READY_TO_SUBMIT", "FAILED_ONCHAIN"):
+            raise SC6113ServiceError("BATCH_NOT_SUBMITTABLE", "wallet_submission", 409)
+
+        if row["status"] == "FAILED_ONCHAIN":
+            record = json.loads(row["record_json"])
+            if self.chain_timestamp() >= min(record["batch"]["deadline"], record["batchPermit"]["deadline"]):
+                self._transition(batch_id, "EXPIRED", error_code="BATCH_OR_PERMIT_EXPIRED")
+                raise SC6113ServiceError("BATCH_OR_PERMIT_EXPIRED", "wallet_submission", 409)
+
+        w3, contract = self.contract()
+        try:
+            tx = w3.eth.get_transaction(tx_hash)
+        except Exception:
+            raise SC6113ServiceError("WALLET_TX_NOT_FOUND", "wallet_submission", 409, True) from None
+        expected_to = Web3.to_checksum_address(self.config.settlement_contract)
+        tx_to = tx.get("to")
+        if not tx_to or tx_to.lower() != expected_to.lower() or tx.get("from", "").lower() != owner.lower() or int(tx.get("value", 0)) != 0:
+            raise SC6113ServiceError("WALLET_TX_ENVELOPE_MISMATCH", "wallet_submission", 422)
+        record = json.loads(row["record_json"])
+        args = self._contract_values(record)
+        expected_data = contract.functions.settleBatch(*args)._encode_transaction_data().lower()
+        actual_data = Web3.to_hex(tx.get("input", tx.get("data", "0x"))).lower()
+        if actual_data != expected_data:
+            raise SC6113ServiceError("WALLET_TX_CALLDATA_MISMATCH", "wallet_submission", 422)
+
+        now = int(time.time())
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            fresh = db.execute("SELECT status,tx_hash FROM sc6113_batches WHERE chain_id=? AND contract=? AND batch_id=?",
+                               (self.config.chain_id, self.config.settlement_contract.lower(), batch_id.lower())).fetchone()
+            if fresh["status"] == "SUBMITTED" and fresh["tx_hash"] == tx_hash.lower():
+                db.commit()
+                return self.status(batch_id)
+            if fresh["status"] not in ("READY_TO_SUBMIT", "FAILED_ONCHAIN"):
+                db.rollback()
+                raise SC6113ServiceError("BATCH_SUBMISSION_RACE", "wallet_submission", 409, True)
+            self._transition_unchecked(db, batch_id, fresh["status"], "SUBMITTED", source="wallet_submission",
+                                       detail={"txHash": tx_hash.lower(), "owner": owner.lower()})
+            db.execute("UPDATE sc6113_batches SET tx_hash=?,tx_nonce=?,signed_tx=NULL,receipt_status=NULL,block_number=NULL,block_hash=NULL,updated_at=? WHERE chain_id=? AND contract=? AND batch_id=?",
+                       (tx_hash.lower(), int(tx.get("nonce", 0)), now, self.config.chain_id,
+                        self.config.settlement_contract.lower(), batch_id.lower()))
+            db.commit()
+        self.refresh(self._get(batch_id))
+        return self.status(batch_id)
 
     def submit(self, batch_id: str) -> dict:
         if not self.config.operator_submission_enabled or not self.config.operator_private_key:

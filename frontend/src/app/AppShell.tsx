@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { EtherLatticePage } from "../EtherLattice";
 import { StrategicArena } from "../StrategicArena";
 import { PrivateNegotiation } from "../PrivateNegotiation";
+import { SC6113DApp } from "../SC6113DApp";
 import {
   Approval,
   CreateTask,
@@ -40,6 +41,7 @@ export function AppShell() {
     {route.page === "netting" && <Netting batchId={route.batchId} />}{route.page === "privacy" && <PrivacyDisclosure />}
     {route.page === "private-negotiation" && <PrivateNegotiation sessionId={route.sessionId} />}
     {route.page === "strategic" && <StrategicArena />}
+    {route.page === "sc6113" && <SC6113DApp />}
     {route.page === "evaluation" && <Evaluation />}{route.page === "zk" && <ZKProof />}
   </div></div>;
 }

@@ -347,6 +347,15 @@ class SC6113BatchService:
             intent = row["intent"]
             if not isinstance(intent, dict) or set(intent) != set(INTENT_FIELDS):
                 raise SC6113ServiceError("INTENT_SCHEMA_INVALID", "request", 400)
+            # Preserve exact uint256 values from browser wallets, which must send
+            # decimal strings because JavaScript Number cannot represent uint256.
+            intent = dict(intent)
+            for field in INTENT_FIELDS:
+                value = intent[field]
+                if field == "side":
+                    continue
+                if isinstance(value, str) and value.isascii() and value.isdecimal():
+                    intent[field] = int(value)
             proof_hex = row["proofHex"]
             if not isinstance(proof_hex, str):
                 raise SC6113ServiceError("PROOF_ENCODING_INVALID", "proof_verify", 422)

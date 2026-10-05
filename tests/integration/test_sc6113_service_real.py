@@ -135,6 +135,24 @@ def real_batch(tmp_path_factory):
 
 def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_batch):
     client = real_batch["app"].test_client()
+    config_response = client.get("/api/sc6113/config")
+    assert config_response.status_code == 200
+    assert config_response.json["chainId"] == real_batch["w3"].eth.chain_id
+    assert config_response.json["pairId"].lower() == real_batch["intents"][0]["intent"]["pairId"].lower()
+    sample_intent = real_batch["intents"][0]["intent"]
+    typed_response = client.post("/api/sc6113/intents/typed-data", json={
+        "owner": sample_intent["owner"], "side": "BUY",
+        "quantityBaseAtoms": str(sample_intent["quantityBaseAtoms"]),
+        "limitPriceQuoteAtomsPerBaseAtom": str(sample_intent["limitPriceQuoteAtomsPerBaseAtom"]),
+        "maxPayAtoms": str(sample_intent["maxPayAtoms"]), "minReceiveAtoms": str(sample_intent["minReceiveAtoms"]),
+        "nonce": "123456789", "deadline": str(sample_intent["deadline"]),
+    })
+    assert typed_response.status_code == 200
+    typed_data = typed_response.json["typedData"]
+    typed_signature = Account.sign_message(encode_typed_data(full_message=typed_data), real_batch["wallets"][0].key).signature.hex()
+    assert Account.recover_message(encode_typed_data(full_message=typed_data), signature="0x" + typed_signature).lower() == sample_intent["owner"].lower()
+    assert typed_response.json["intent"]["quantityBaseAtoms"] == str(sample_intent["quantityBaseAtoms"])
+
     payload = {"idempotencyKey": "real-three-users-0001", "intents": real_batch["intents"]}
     start = time.perf_counter()
     response = client.post("/api/sc6113/batches/prepare", json=payload)
@@ -198,6 +216,9 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
         for wallet in real_batch["wallets"]
     ]
     assert all(item["allocationTypedData"]["message"]["batchHash"] == result["batchHash"] for item in allocation_packages)
+    assert all(isinstance(item["allocationTypedData"]["message"]["quoteDebitAtoms"], str) for item in allocation_packages)
+    assert isinstance(allocation_packages[0]["privateAllocation"]["originalQuantityBaseAtoms"], str)
+    assert allocation_packages[0]["privateAllocation"]["originalQuantityBaseAtoms"] == "600000000"
 
     # An incomplete set cannot be submitted. Wrong signer and altered-allocation
     # signatures are checked against the server-frozen EIP-712 package.
@@ -206,7 +227,7 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
     rejected = restarted.post(f"{batch_url}/allocations/{real_batch['wallets'][0].address}/signature", json={"signature": "0x" + wrong})
     assert rejected.status_code == 403 and rejected.json["errorCode"] == "ALLOCATION_SIGNER_MISMATCH"
     altered_package = json.loads(json.dumps(allocation_packages[0]["allocationTypedData"]))
-    altered_package["message"]["baseCreditAtoms"] += 1
+    altered_package["message"]["baseCreditAtoms"] = str(int(altered_package["message"]["baseCreditAtoms"]) + 1)
     altered = Account.sign_message(encode_typed_data(full_message=altered_package), real_batch["wallets"][0].key).signature.hex()
     rejected = restarted.post(f"{batch_url}/allocations/{real_batch['wallets'][0].address}/signature", json={"signature": "0x" + altered})
     assert rejected.status_code == 403 and rejected.json["errorCode"] == "ALLOCATION_SIGNER_MISMATCH"
@@ -225,7 +246,8 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
     assert state["status"] == "READY_TO_SUBMIT" and state["signedCount"] == 3
     assert restarted.get(f"{batch_url}/calldata").status_code == 200
 
-    # User wallets grant independent ERC-20 allowance; operator has its own funded key.
+    # Each wallet grants its own ERC-20 allowance. The successful settlement below
+    # is sent by a participant wallet, matching the MetaMask front-end path.
     for wallet in real_batch["wallets"][:2]:
         approve = real_batch["quote"].functions.approve(real_batch["contract"].address, 10**12).build_transaction({
             "from": wallet.address, "nonce": real_batch["w3"].eth.get_transaction_count(wallet.address),
@@ -245,12 +267,23 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
 
     before_base = [real_batch["base"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
     before_quote = [real_batch["quote"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        submits = list(pool.map(lambda _: restarted.post(f"{batch_url}/submit"), range(2)))
-    assert all(response.status_code == 200 for response in submits)
-    submitted = [response.json for response in submits]
-    assert submitted[0]["txHash"] == submitted[1]["txHash"]
-    tx_receipt = real_batch["w3"].eth.wait_for_transaction_receipt(submitted[0]["txHash"], timeout=20)
+    frozen_call = restarted.get(f"{batch_url}/calldata").json
+    submitter = real_batch["wallets"][0]
+    wallet_tx = {
+        "from": submitter.address, "to": frozen_call["to"], "value": 0,
+        "data": frozen_call["data"], "chainId": real_batch["w3"].eth.chain_id,
+        "nonce": real_batch["w3"].eth.get_transaction_count(submitter.address),
+        "gas": 8_000_000, "gasPrice": real_batch["w3"].eth.gas_price,
+    }
+    signed_wallet_tx = Account.sign_transaction(wallet_tx, submitter.key)
+    submitted_hash = real_batch["w3"].eth.send_raw_transaction(signed_wallet_tx.raw_transaction)
+    submitted_hash_hex = Web3.to_hex(submitted_hash)
+    tracked = restarted.post(f"{batch_url}/transactions/{submitter.address}", json={"txHash": submitted_hash_hex})
+    assert tracked.status_code == 200, tracked.json
+    assert tracked.json["status"] in ("MINED", "CONFIRMED")
+    duplicate_track = restarted.post(f"{batch_url}/transactions/{submitter.address}", json={"txHash": submitted_hash_hex})
+    assert duplicate_track.status_code == 200
+    tx_receipt = real_batch["w3"].eth.wait_for_transaction_receipt(submitted_hash, timeout=20)
     assert tx_receipt.status == 1
     assert restarted.get(batch_url).json["status"] in ("MINED", "CONFIRMED")
     assert restarted.post("/api/sc6113/indexer/sync").status_code == 200
@@ -258,17 +291,58 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
     assert confirmed["status"] == "CONFIRMED"
     after_base = [real_batch["base"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
     after_quote = [real_batch["quote"].functions.balanceOf(wallet.address).call() for wallet in real_batch["wallets"]]
-    assert [a - b for a, b in zip(after_base, before_base, strict=True)] == [480_000_000, 320_000_000, -800_000_000]
-    assert [a - b for a, b in zip(after_quote, before_quote, strict=True)] == [-309_600_000_000, -206_400_000_000, 516_000_000_000]
+    base_deltas = [a - b for a, b in zip(after_base, before_base, strict=True)]
+    quote_deltas = [a - b for a, b in zip(after_quote, before_quote, strict=True)]
+    assert base_deltas == [480_000_000, 320_000_000, -800_000_000]
+    assert quote_deltas == [-309_600_000_000, -206_400_000_000, 516_000_000_000]
+    assert sum(base_deltas) == sum(quote_deltas) == 0
+    assert real_batch["base"].functions.balanceOf(real_batch["contract"].address).call() == 0
+    assert real_batch["quote"].functions.balanceOf(real_batch["contract"].address).call() == 0
     assert real_batch["contract"].functions.batchStatus(batch_id).call() == 1
+    base_transfers = [real_batch["base"].events.Transfer().process_log(log) for log in tx_receipt.logs
+                      if log["address"].lower() == real_batch["base"].address.lower()]
+    quote_transfers = [real_batch["quote"].events.Transfer().process_log(log) for log in tx_receipt.logs
+                       if log["address"].lower() == real_batch["quote"].address.lower()]
+    base_transfer_rows = [{"from": e["args"]["from"], "to": e["args"]["to"], "atoms": int(e["args"]["value"])} for e in base_transfers]
+    quote_transfer_rows = [{"from": e["args"]["from"], "to": e["args"]["to"], "atoms": int(e["args"]["value"])} for e in quote_transfers]
+    seller_address = real_batch["wallets"][2].address.lower()
+    buyer_addresses = {wallet.address.lower() for wallet in real_batch["wallets"][:2]}
+    assert sum(row["atoms"] for row in base_transfer_rows if row["from"].lower() == seller_address) == 800_000_000
+    assert sum(row["atoms"] for row in base_transfer_rows if row["to"].lower() in buyer_addresses) == 800_000_000
+    assert sum(row["atoms"] for row in quote_transfer_rows if row["from"].lower() in buyer_addresses) == 516_000_000_000
+    assert sum(row["atoms"] for row in quote_transfer_rows if row["to"].lower() == seller_address) == 516_000_000_000
+    settled_events = real_batch["contract"].events.BatchSettled().process_receipt(tx_receipt)
+    fill_events = real_batch["contract"].events.FillSettled().process_receipt(tx_receipt)
+    assert len(settled_events) == 1 and len(fill_events) == 2
+    assert int(settled_events[0]["args"]["totalBaseAtoms"]) == 800_000_000
+    assert int(settled_events[0]["args"]["totalQuoteAtoms"]) == 516_000_000_000
+    assert sorted(int(e["args"]["quoteAmountAtoms"]) for e in fill_events) == [206_400_000_000, 309_600_000_000]
     buyer_history = restarted.get(f"/api/sc6113/history/{real_batch['wallets'][0].address}").json
     seller_history = restarted.get(f"/api/sc6113/history/{seller.address}").json
     assert sum(event["event"] == "FillSettled" for event in buyer_history["events"]) == 1
     assert sum(event["event"] == "FillSettled" for event in seller_history["events"]) == 2
+    buyer_fill = next(event for event in buyer_history["events"] if event["event"] == "FillSettled")
+    assert buyer_fill["args"]["quantityBaseAtoms"] == "480000000"
+    assert buyer_fill["args"]["quoteAmountAtoms"] == "309600000000"
     first_history = buyer_history["events"]
     restarted.post("/api/sc6113/indexer/sync")
     assert restarted.get(f"/api/sc6113/history/{real_batch['wallets'][0].address}").json["events"] == first_history
-    print(f"SC6113 end-to-end: 3 real proofs, 3 wallet approvals, 2 fills, settlement tx={submitted[0]['txHash']}; prepare={elapsed:.2f}s")
+    evidence = {
+        "chainId": real_batch["w3"].eth.chain_id, "contract": real_batch["contract"].address,
+        "batchId": batch_id, "txHash": submitted_hash_hex, "blockNumber": int(tx_receipt.blockNumber),
+        "walletBalances": [{"address": wallet.address, "baseBefore": before_base[i], "baseAfter": after_base[i],
+                            "quoteBefore": before_quote[i], "quoteAfter": after_quote[i]}
+                           for i, wallet in enumerate(real_batch["wallets"])],
+        "baseTransferEvents": base_transfer_rows, "quoteTransferEvents": quote_transfer_rows,
+        "batchSettled": {k: (v.hex() if isinstance(v, (bytes, bytearray)) else v)
+                         for k, v in settled_events[0]["args"].items()},
+        "fillSettled": [{k: (v.hex() if isinstance(v, (bytes, bytearray)) else v)
+                         for k, v in event["args"].items()} for event in fill_events],
+        "buyerHistoryFillCounts": [sum(event["event"] == "FillSettled" for event in buyer_history["events"])],
+        "sellerHistoryFillCount": sum(event["event"] == "FillSettled" for event in seller_history["events"]),
+        "netBaseAtoms": sum(base_deltas), "netQuoteAtoms": sum(quote_deltas),
+    }
+    print("SC6113 settlement evidence: " + json.dumps(evidence, sort_keys=True))
 
 
 def test_valid_proof_cannot_be_rebound_to_opposite_signed_intent(real_batch):

@@ -32,7 +32,7 @@ All values are integer minimum token units. The demonstrated case is 6 BTC and
 4 BTC buy orders against an 8 BTC sell order at 64,500 USDC/BTC. With 8-decimal
 tBTC and 6-decimal tUSDC, price is 645 quote atoms per base atom. The two buyers
 receive 4.8 BTC / 3.2 BTC, paying 309,600 USDC / 206,400 USDC; the seller
-receives 516,000 USDC. Both buyers are partially filled because each submitted
+receives 516,000,000,000 tUSDC atoms, or 516,000 tUSDC at six decimals. Both buyers are partially filled because each submitted
 quantity is strictly greater than its allocation. The final 2 BTC of aggregate
 buy demand remains unfilled and stays in the buyers' wallets.
 

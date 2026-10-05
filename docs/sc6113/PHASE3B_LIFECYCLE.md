@@ -65,6 +65,7 @@ All service-owned data is labelled separately from indexed chain facts. Batch st
 | `POST /api/sc6113/batches/{batchId}/allocations/{owner}/signature` | Body `{ "signature": "0x…" }`; server reconstructs typed data, checks EIP-712 domain and recovered owner |
 | `POST /api/sc6113/batches/{batchId}/allocations/{owner}/decline` | Signed offchain decline body `{ "deadline": integer, "signature": "0x…" }` |
 | `GET /api/sc6113/batches/{batchId}/calldata` | Frozen `chainId`, `to`, `value=0`, `data`; only ready/previously submitted batches |
+| `POST /api/sc6113/batches/{batchId}/transactions/{owner}` | Track a participant wallet's transaction after checking sender, destination, native value and exact server-recomputed calldata |
 | `POST /api/sc6113/batches/{batchId}/submit` | Optional explicitly configured operator relay; returns reconciled service/receipt state, never just “settled” on acceptance |
 | `POST /api/sc6113/indexer/sync` | Resume idempotent V2 log scan from durable cursor |
 | `GET /api/sc6113/history/{owner}` | Confirmed chain fills and nonce cancellation logs, with chain source coordinates |
@@ -73,7 +74,7 @@ Errors are stable `{errorCode,stage,retryable}` responses. Notable lifecycle err
 
 ## Cancellation, failed transactions, and retention
 
-Wallet refusal can be sent as an EIP-712 decline bound to batch hash, wallet, deadline, V2 chain/domain. It marks the whole offchain proposal `CANCELLED`; no money has moved. Missing wallet approvals keep the batch awaiting signatures until expiry. Chain nonce cancellation is independently performed by the wallet directly against V2 and indexed from its events. A failed onchain attempt remains `FAILED_ONCHAIN`; the service does not mutate/re-sign its already frozen batch or permit. A new attempt needs a newly prepared batch and fresh allocations/permit. Because reverted transactions are atomic, allowances remain unchanged on revert and can be revoked by the wallet. The service never custody-holds user assets.
+Wallet refusal can be sent as an EIP-712 decline bound to batch hash, wallet, deadline, V2 chain/domain. It marks the whole offchain proposal `CANCELLED`; no money has moved. Missing wallet approvals keep the batch awaiting signatures until expiry. Chain nonce cancellation is independently performed by the wallet directly against V2 and indexed from its events. A failed onchain attempt remains `FAILED_ONCHAIN`; while both batch and permit remain valid, the same immutable signed calldata may be retried. The service does not mutate or re-sign its frozen batch. If it expires, a new batch and fresh signatures/permit are required. Because reverted transactions are atomic, allowances remain unchanged on revert and can be revoked by the wallet. The service never custody-holds user assets.
 
 Raw proof bodies are not stored in this lifecycle DB. The successful idempotency response, signed intent/allocation payloads and service permit are retained to support retries and audit, then removed by `cleanup_expired_payloads` after permit expiry + `SC6113_RAW_RETENTION_SECONDS` (default seven days) for terminal batches. Public batch hashes, status transitions, nonce reservation hashes and chain history remain. After cleanup a successful idempotency key returns `410 IDEMPOTENCY_RESULT_EXPIRED` rather than silently re-running the old proposal. Run cleanup explicitly:
 
@@ -85,7 +86,7 @@ The SQLite file contains private intent details and signatures until cleanup; ke
 
 ## Local demonstration and verification
 
-The integration fixture starts a local Ganache EVM, deploys the standard test ERC-20s and V2 settlement contract, generates and verifies three real EZKL proofs, makes three wallets sign their exact allocations, approves tokens, executes one two-fill settlement via the separately generated operator key, restarts Flask over the same SQLite file, syncs events, and compares wallet balances and history. Run it with the ignored Phase 2A artifact bundle available:
+The integration fixture starts a local Ganache EVM, deploys the standard test ERC-20s and V2 settlement contract, generates and verifies three real EZKL proofs, makes three wallets sign their exact allocations, approves tokens, executes one two-fill settlement via a participant wallet, restarts Flask over the same SQLite file, syncs events, and compares wallet balances and history. Run it with the ignored Phase 2A artifact bundle available:
 
 ```powershell
 $env:SC6113_ALLOW_UNSAFE_EZKL = "1"
