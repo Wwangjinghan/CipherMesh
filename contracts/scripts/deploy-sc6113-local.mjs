@@ -31,12 +31,11 @@ const service = Wallet.createRandom();
 const settlement = await deploy("CipherMeshBatchSettlementV2", [deployerAddress, await btc.getAddress(), await usdc.getAddress(), service.address]);
 
 for (const address of [buyerA, buyerB]) {
-  await (await btc.transfer(address, 1_000_000_000n)).wait();
+  await (await btc.transfer(address, 1_000_000n)).wait();
   await (await usdc.transfer(address, 1_000_000_000_000n)).wait();
   await (await deployer.sendTransaction({ to: address, value: 1_000_000_000_000_000_000n })).wait();
 }
-await (await btc.transfer(seller, 2_000_000_000n)).wait();
-await (await usdc.transfer(seller, 1_000_000_000_000n)).wait();
+await (await btc.transfer(seller, 1_000_000_000n)).wait();
 await (await deployer.sendTransaction({ to: seller, value: 1_000_000_000_000_000_000n })).wait();
 
 const policyHash = keccak256(toUtf8Bytes("SC6113_SERVICE_BUNDLE_V1"));

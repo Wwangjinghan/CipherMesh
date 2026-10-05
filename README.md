@@ -229,6 +229,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md),
 - [SC6113 Phase 2A EZKL feasibility report](docs/sc6113/PHASE2A_EZKL_FEASIBILITY.md)
 - [SC6113 Phase 3B Flask lifecycle and V2 history](docs/sc6113/PHASE3B_LIFECYCLE.md)
 - [SC6113 Phase 4 wallet DApp and local demo](docs/sc6113/PHASE4_FRONTEND.md)
+- [SC6113 Phase 5A MetaMask and Sepolia acceptance](docs/sc6113/PHASE5A_SEPOLIA_ACCEPTANCE.md)
 - [Evaluation](docs/EVALUATION.md)
 - [Interview guide](docs/INTERVIEW_GUIDE.md)
 

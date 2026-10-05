@@ -6,6 +6,9 @@
   "scripts": {
     "compile": "node scripts/compile.mjs",
     "deploy:sepolia": "npm run compile && node scripts/deploy-sepolia.mjs",
+    "deploy:sc6113:sepolia": "npm run compile && node scripts/deploy-sc6113-sepolia.mjs",
+    "verify:sc6113:sepolia": "node scripts/verify-sc6113-sepolia.mjs",
+    "audit:sc6113:sepolia": "node scripts/audit-sc6113-settlement.mjs",
     "test:deployment": "node --test test/deployment-script.testcase.mjs",
     "test": "npm run compile && node --test test/*.test.mjs"
   },
