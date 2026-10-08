@@ -35,7 +35,7 @@ const leaf = (type, fields, values) => keccak256(coder.encode(["bytes32", ...fie
 async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingPrice = 645n,
   limits = [660n, 650n, 640n], maxPays = [400_000_000_000n, 270_000_000_000n, 800_000_000n],
   minReceives = [450_000_000n, 300_000_000n, 500_000_000_000n], batchTotalBase = 800_000_000n } = {}) {
-  const rpc = ganache.provider({ logging: { quiet: true }, wallet: { seed: "SC6113 phase 2C fixed local accounts" }, chain: { chainId: 31337, time: new Date("2026-01-01T00:00:00Z") } });
+  const rpc = ganache.provider({ logging: { quiet: true }, wallet: { seed: "CipherMesh private settlement fixed local accounts" }, chain: { chainId: 31337, time: new Date("2026-01-01T00:00:00Z") } });
   const provider = new BrowserProvider(rpc);
   const signers = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => provider.getSigner(i)));
   const keys = rpc.getInitialAccounts();
@@ -57,7 +57,7 @@ async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingP
   await (await quote.transfer(await buyerB.getAddress(), 10n ** 15n)).wait();
   const now = BigInt((await provider.getBlock("latest")).timestamp);
   const batchDeadline = now + 1800n;
-  const domain = { name: "CipherMeshSC6113", version: "2", chainId: 31337, verifyingContract: SETTLEMENT };
+  const domain = { name: "CipherMeshPrivateSettlement", version: "2", chainId: 31337, verifyingContract: SETTLEMENT };
   const pairId = await settlement.pairId();
   const owners = [await buyerA.getAddress(), await buyerB.getAddress(), await seller.getAddress()];
   const auth = [buyerAKey, buyerBKey, sellerKey];
@@ -71,7 +71,7 @@ async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingP
     s.intentId = keccak256(coder.encode(["bytes32", "address", "bytes32", "uint256"], [hashText("IntentIdV2(address owner,bytes32 pairId,uint256 nonce)"), s.owner, pairId, s.nonce]));
   }
   specs.sort((a, b) => a.intentId.toLowerCase().localeCompare(b.intentId.toLowerCase()));
-  const batchId = hashText("sc6113-phase2c-local-success-batch");
+  const batchId = hashText("private-settlement-phase2c-local-success-batch");
   const intentRows = specs.map((s) => ({
     intentId: s.intentId, owner: s.owner, pairId, baseToken: baseAddr, quoteToken: quoteAddr, side: s.side,
     quantityBaseAtoms: s.quantityBaseAtoms, limitPriceQuoteAtomsPerBaseAtom: s.limitPriceQuoteAtomsPerBaseAtom,
@@ -109,7 +109,7 @@ async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingP
     batchId, pairId, baseToken: baseAddr, quoteToken: quoteAddr, clearingPriceQuoteAtomsPerBaseAtom: clearingPrice,
     totalBaseAtoms: batchTotalBase, fillsHash: rootOf(fillLeaves), intentRoot: rootOf(intentDigests),
     proofEvidenceRoot: rootOf(evidenceLeaves), intentCheckRoot: rootOf(checkLeaves), deadline: batchDeadline,
-    matcherVersion: hashText("SC6113_INTEGER_UNIFORM_V1"),
+    matcherVersion: hashText("CIPHERMESH_PRIVATE_SETTLEMENT_INTEGER_UNIFORM_V1"),
   };
   const batchHash = TypedDataEncoder.hash(domain, { BatchV2: typed.BatchV2 }, batch);
   const allocations = specs.map((s, i) => {
@@ -196,7 +196,7 @@ test("three-user two-fill partial batch settles atomically and emits reconstruct
   const fills = parsed.filter((event) => event.name === "FillSettled");
   assert.equal(fills.length, 2);
   assert.deepEqual(fills.map((event) => event.args.quantityBaseAtoms).sort((a, b) => Number(a - b)), [320_000_000n, 480_000_000n]);
-  console.log(`SC6113_V2_SUCCESS_GAS=${receipt.gasUsed}`);
+  console.log(`PRIVATE_SETTLEMENT_V2_SUCCESS_GAS=${receipt.gasUsed}`);
   await ctx.rpc.disconnect();
 });
 
@@ -287,7 +287,7 @@ test("insufficient allowance and a later transferFrom failure roll back all bala
   await settlementFailure(ctx, () => ctx.settlement.settleBatch(...ctx.args));
   await ctx.rpc.disconnect();
 
-  const failing = await fixture({ baseKind: "SC6113FailingTestToken" });
+  const failing = await fixture({ baseKind: "PrivateSettlementFailingTestToken" });
   await (await failing.base.connect(failing.seller).approve(await failing.settlement.getAddress(), 1_000_000_000n)).wait();
   await (await failing.quote.connect(failing.buyerA).approve(await failing.settlement.getAddress(), 1_000_000_000_000n)).wait();
   await (await failing.quote.connect(failing.buyerB).approve(await failing.settlement.getAddress(), 1_000_000_000_000n)).wait();
@@ -305,7 +305,7 @@ test("insufficient allowance and a later transferFrom failure roll back all bala
 });
 
 test("reentrant token callback cannot enter settlement; verifier rotation invalidates old permits", async () => {
-  const ctx = await fixture({ baseKind: "SC6113ReentrantTestToken" });
+  const ctx = await fixture({ baseKind: "PrivateSettlementReentrantTestToken" });
   await (await ctx.base.connect(ctx.seller).approve(await ctx.settlement.getAddress(), 1_000_000_000n)).wait();
   await (await ctx.quote.connect(ctx.buyerA).approve(await ctx.settlement.getAddress(), 1_000_000_000_000n)).wait();
   await (await ctx.quote.connect(ctx.buyerB).approve(await ctx.settlement.getAddress(), 1_000_000_000_000n)).wait();
@@ -315,7 +315,7 @@ test("reentrant token callback cannot enter settlement; verifier rotation invali
   await assert.rejects(ctx.settlement.settleBatch(...ctx.args));
   assert.equal(await ctx.base.callbackAttempted(), false); // old permit rejected before token interaction
   await (await ctx.settlement.setVerifierSigner(await ctx.service.getAddress())).wait();
-  const fresh = await fixture({ baseKind: "SC6113ReentrantTestToken" });
+  const fresh = await fixture({ baseKind: "PrivateSettlementReentrantTestToken" });
   await (await fresh.base.connect(fresh.seller).approve(await fresh.settlement.getAddress(), 1_000_000_000n)).wait();
   await (await fresh.quote.connect(fresh.buyerA).approve(await fresh.settlement.getAddress(), 1_000_000_000_000n)).wait();
   await (await fresh.quote.connect(fresh.buyerB).approve(await fresh.settlement.getAddress(), 1_000_000_000_000n)).wait();

@@ -7,7 +7,7 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     proxy: {
-      "/api/sc6113": { target: "http://127.0.0.1:5080", changeOrigin: true },
+      "/api/private-settlements": { target: "http://127.0.0.1:5080", changeOrigin: true },
     },
   },
   test: {

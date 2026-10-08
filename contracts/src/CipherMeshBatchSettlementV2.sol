@@ -8,7 +8,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
-/// @notice Test-token, non-custodial, atomic multi-user DvP for SC6113.
+/// @notice Test-token, non-custodial, atomic multi-user DvP for Private Settlement.
 /// @dev The service permit attests to off-chain EZKL verification and policy
 ///      checks. This contract commits and verifies those attestations but does
 ///      not verify an EZKL proof.
@@ -20,7 +20,7 @@ contract CipherMeshBatchSettlementV2 is EIP712, ReentrancyGuard, Ownable {
     uint256 public constant MIN_INTENTS = 3;
     uint256 public constant MAX_BATCH_TTL = 1 hours;
     uint256 public constant MAX_PERMIT_GRACE = 15 minutes;
-    bytes32 public constant PAIR_TYPEHASH = keccak256("SC6113_PAIR_V2");
+    bytes32 public constant PAIR_TYPEHASH = keccak256("CIPHERMESH_PRIVATE_SETTLEMENT_PAIR_V2");
     bytes32 public constant INTENT_ID_TYPEHASH = keccak256("IntentIdV2(address owner,bytes32 pairId,uint256 nonce)");
     bytes32 public constant INTENT_TYPEHASH = keccak256(
         "IntentV2(bytes32 intentId,address owner,bytes32 pairId,address baseToken,address quoteToken,uint8 side,uint256 quantityBaseAtoms,uint256 limitPriceQuoteAtomsPerBaseAtom,uint256 maxPayAtoms,uint256 minReceiveAtoms,uint256 nonce,uint256 deadline,bytes32 policyHash)"
@@ -193,7 +193,7 @@ contract CipherMeshBatchSettlementV2 is EIP712, ReentrancyGuard, Ownable {
     );
 
     constructor(address initialOwner, address baseToken_, address quoteToken_, address verifierSigner_)
-        EIP712("CipherMeshSC6113", "2")
+        EIP712("CipherMeshPrivateSettlement", "2")
         Ownable(initialOwner)
     {
         if (baseToken_ == address(0) || quoteToken_ == address(0) || baseToken_ == quoteToken_) revert UnsupportedAsset();

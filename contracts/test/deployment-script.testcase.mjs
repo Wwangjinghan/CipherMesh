@@ -9,9 +9,9 @@ import {
   hasContractCode, publicRpcHost, requireEnvironment,
 } from "../scripts/deployment-lib.mjs";
 import {
-  DEMO_BALANCES, POLICY_HASHES, SC6113_DOMAIN, SC6113_SEPOLIA_CHAIN_ID,
-  publicRpcOrigin, validateSc6113SepoliaEnvironment,
-} from "../scripts/sc6113-sepolia-lib.mjs";
+  DEMO_BALANCES, POLICY_HASHES, PRIVATE_SETTLEMENT_DOMAIN, PRIVATE_SETTLEMENT_SEPOLIA_CHAIN_ID,
+  publicRpcOrigin, validatePrivateSettlementSepoliaEnvironment,
+} from "../scripts/private-settlement-sepolia-lib.mjs";
 
 const privateKeys = {
   deployer: `0x${"11".repeat(32)}`,
@@ -58,31 +58,31 @@ test("deployment record writes atomically without leaving a temporary file", () 
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-test("SC6113 Sepolia preflight uses public MetaMask roles and one deployer key", () => {
+test("private settlement Sepolia preflight uses public MetaMask roles and one deployer key", () => {
   const deployerKey = `0x${"55".repeat(32)}`;
-  const sc6113 = {
-    SC6113_SEPOLIA_RPC_URL: "https://user:secret@rpc.example/v3/key?token=hidden",
-    SC6113_SEPOLIA_DEPLOYER_PRIVATE_KEY: deployerKey,
-    SC6113_SEPOLIA_DEPLOYER_ADDRESS: new Wallet(deployerKey).address,
-    SC6113_SEPOLIA_BUYER_A_ADDRESS: new Wallet(`0x${"66".repeat(32)}`).address,
-    SC6113_SEPOLIA_BUYER_B_ADDRESS: new Wallet(`0x${"77".repeat(32)}`).address,
-    SC6113_SEPOLIA_SELLER_ADDRESS: new Wallet(`0x${"88".repeat(32)}`).address,
-    SC6113_SEPOLIA_VERIFIER_ADDRESS: new Wallet(`0x${"99".repeat(32)}`).address,
-    SC6113_SEPOLIA_CONFIRMATIONS: "3",
+  const privateSettlement = {
+    PRIVATE_SETTLEMENT_SEPOLIA_RPC_URL: "https://user:secret@rpc.example/v3/key?token=hidden",
+    PRIVATE_SETTLEMENT_SEPOLIA_DEPLOYER_PRIVATE_KEY: deployerKey,
+    PRIVATE_SETTLEMENT_SEPOLIA_DEPLOYER_ADDRESS: new Wallet(deployerKey).address,
+    PRIVATE_SETTLEMENT_SEPOLIA_BUYER_A_ADDRESS: new Wallet(`0x${"66".repeat(32)}`).address,
+    PRIVATE_SETTLEMENT_SEPOLIA_BUYER_B_ADDRESS: new Wallet(`0x${"77".repeat(32)}`).address,
+    PRIVATE_SETTLEMENT_SEPOLIA_SELLER_ADDRESS: new Wallet(`0x${"88".repeat(32)}`).address,
+    PRIVATE_SETTLEMENT_SEPOLIA_VERIFIER_ADDRESS: new Wallet(`0x${"99".repeat(32)}`).address,
+    PRIVATE_SETTLEMENT_SEPOLIA_CONFIRMATIONS: "3",
   };
-  assert.throws(() => validateSc6113SepoliaEnvironment({}), /DEPLOYMENT_BLOCKED/);
-  const parsed = validateSc6113SepoliaEnvironment(sc6113);
+  assert.throws(() => validatePrivateSettlementSepoliaEnvironment({}), /DEPLOYMENT_BLOCKED/);
+  const parsed = validatePrivateSettlementSepoliaEnvironment(privateSettlement);
   assert.equal(parsed.confirmations, 3);
-  assert.equal(parsed.deployer.address, sc6113.SC6113_SEPOLIA_DEPLOYER_ADDRESS);
-  assert.equal(publicRpcOrigin(sc6113.SC6113_SEPOLIA_RPC_URL), "https://rpc.example");
-  assert.throws(() => validateSc6113SepoliaEnvironment({
-    ...sc6113, SC6113_SEPOLIA_BUYER_B_ADDRESS: sc6113.SC6113_SEPOLIA_BUYER_A_ADDRESS,
+  assert.equal(parsed.deployer.address, privateSettlement.PRIVATE_SETTLEMENT_SEPOLIA_DEPLOYER_ADDRESS);
+  assert.equal(publicRpcOrigin(privateSettlement.PRIVATE_SETTLEMENT_SEPOLIA_RPC_URL), "https://rpc.example");
+  assert.throws(() => validatePrivateSettlementSepoliaEnvironment({
+    ...privateSettlement, PRIVATE_SETTLEMENT_SEPOLIA_BUYER_B_ADDRESS: privateSettlement.PRIVATE_SETTLEMENT_SEPOLIA_BUYER_A_ADDRESS,
   }), /ROLES_MUST_BE_DISTINCT/);
 });
 
-test("SC6113 deployment constants match the frozen V2 course protocol", () => {
-  assert.equal(SC6113_SEPOLIA_CHAIN_ID, 11155111n);
-  assert.deepEqual(SC6113_DOMAIN, { name: "CipherMeshSC6113", version: "2" });
+test("private settlement deployment constants match the frozen V2 protocol", () => {
+  assert.equal(PRIVATE_SETTLEMENT_SEPOLIA_CHAIN_ID, 11155111n);
+  assert.deepEqual(PRIVATE_SETTLEMENT_DOMAIN, { name: "CipherMeshPrivateSettlement", version: "2" });
   assert.equal(DEMO_BALANCES.buyerQuoteAtoms, 1_000_000_000_000n);
   assert.equal(DEMO_BALANCES.sellerBaseAtoms, 1_000_000_000n);
   for (const value of Object.values(POLICY_HASHES)) assert.match(value, /^0x[0-9a-f]{64}$/);
