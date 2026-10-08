@@ -35,13 +35,17 @@ python scripts/generate-private-settlement-proof.py --side BUY --output .runtime
 python scripts/generate-private-settlement-proof.py --side SELL --output .runtime/private-settlement/sell-proof.json
 ```
 
-Open `http://127.0.0.1:5173/private-settlement`. This is a temporary product
-route. The next information-architecture phase will merge the workspace into
-the existing private negotiation route.
+Open `http://127.0.0.1:5173/private-negotiation`. This is CipherMesh's primary
+private transaction workspace. There is no separate settlement navigation
+entry or parallel DApp route.
 
 The visible workflow is wallet connection, IntentV2 signing, genuine EZKL
 verification, application checks, deterministic matching, personal allocation
 review/signing, exact allowance, wallet-submitted settlement and indexed history.
+
+Historical bilateral fixture sessions remain readable at
+`/private-negotiation/<session-id>` as a supporting capability. They do not
+replace the wallet-authorized batch settlement flow at `/private-negotiation`.
 
 `PRIVATE_SETTLEMENT_ALLOW_UNSAFE_EZKL=1` is required for the current artifact.
 This opt-in acknowledges the research artifact mode; it does not upgrade its

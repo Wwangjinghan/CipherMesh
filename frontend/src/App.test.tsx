@@ -44,6 +44,24 @@ const overview = {
   simulation_only: true,
 };
 
+const privateSettlementConfig = {
+  chainId: 31337,
+  settlementContract: "0x2000000000000000000000000000000000000002",
+  baseToken: "0x3000000000000000000000000000000000000003",
+  quoteToken: "0x4000000000000000000000000000000000000004",
+  baseDecimals: 8,
+  quoteDecimals: 6,
+  pairId: `0x${"11".repeat(32)}`,
+  intentPolicyHash: `0x${"22".repeat(32)}`,
+  verifierEpoch: 1,
+  unsafeEzklOptIn: true,
+  environment: "research-testnet",
+  proofVerification: "offchain-ezkl",
+  artifactCheckMode: "UNSAFE",
+  contractVerifiesEzkl: false,
+  verifierTrustModel: "trusted-service",
+};
+
 const detail = {
   task: {
     task_id: "task-123", trace_id: "trace-123", status: "WAITING_APPROVAL",
@@ -250,14 +268,16 @@ describe("CipherMesh console", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/tasks/backend-generated-task"));
   });
 
-  it("opens the backend session returned for private negotiation", async () => {
-    const fetchMock = vi.fn()
-      .mockImplementationOnce(() => response(overview))
-      .mockImplementationOnce(() => response({ session: { session_id: "fresh-session-id" } }));
+  it("opens the core private negotiation workspace without creating a fixture session", async () => {
+    const fetchMock = vi.fn((url: RequestInfo | URL) => response(
+      String(url).includes("/api/private-settlements/config") ? privateSettlementConfig : overview,
+    ));
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-    fireEvent.click(await screen.findByText("Open private negotiation"));
-    await waitFor(() => expect(window.location.pathname).toBe("/private-negotiation/fresh-session-id"));
+    fireEvent.click(await screen.findByText("Create private negotiation"));
+    await waitFor(() => expect(window.location.pathname).toBe("/private-negotiation"));
+    expect(await screen.findByRole("heading", { name: "Private negotiation and settlement" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/negotiations/demo"))).toBe(false);
   });
 
   it("defaults the editable deterministic seed to 17", async () => {
@@ -945,5 +965,6 @@ describe("CipherMesh console", () => {
     expect(routeFromPath("/strategic")).toEqual({ page: "strategic" });
     expect(routeFromPath("/netting/batch-existing")).toEqual({ page: "netting", batchId: "batch-existing" });
     expect(routeFromPath("/private-negotiation/session-1")).toEqual({ page: "private-negotiation", sessionId: "session-1" });
+    expect(routeFromPath("/private-settlement")).toEqual({ page: "overview" });
   });
 });

@@ -33,10 +33,8 @@ export function Overview() {
   const state = useLoad(api.overview, []);
   const data = state.data;
   const [taskPhase, setTaskPhase] = useState<"IDLE" | "CREATING" | "RUNNING">("IDLE");
-  const [negotiationBusy, setNegotiationBusy] = useState(false);
   const [actionError, setActionError] = useState<ApiError | null>(null);
   const taskBusy = useRef(false);
-  const negotiationLock = useRef(false);
   const taskIdempotencyKey = useRef<string | null>(null);
 
   const createTask = async () => {
@@ -58,20 +56,7 @@ export function Overview() {
     }
   };
 
-  const openNegotiation = async () => {
-    if (negotiationLock.current) return;
-    negotiationLock.current = true;
-    setNegotiationBusy(true);
-    setActionError(null);
-    try {
-      const created = await api.createPrivateNegotiationDemo();
-      navigate(`/private-negotiation/${created.session.session_id}`);
-    } catch (value) {
-      setActionError(value as ApiError);
-      negotiationLock.current = false;
-      setNegotiationBusy(false);
-    }
-  };
+  const openNegotiation = () => navigate("/private-negotiation");
 
   return (
     <main>
@@ -79,7 +64,7 @@ export function Overview() {
         <div><p className="eyebrow">CONTROL PLANE</p><h1>System overview</h1></div>
         <div className="header-actions">
           <button className="secondary" disabled={taskPhase !== "IDLE" || !data?.operational.recording_generation_id} onClick={() => void createTask()}>{taskPhase === "IDLE" ? "Create task" : taskPhase}</button>
-          <button disabled={negotiationBusy} onClick={() => void openNegotiation()}>{negotiationBusy ? "OPENING" : "Open private negotiation"}</button>
+          <button onClick={openNegotiation}>Create private negotiation</button>
         </div>
       </header>
       <StateView loading={state.loading} error={state.error}>

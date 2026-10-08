@@ -5,6 +5,18 @@ auction followed by one atomic multi-user delivery-versus-payment transaction.
 The V2 contract keeps user assets in their wallets until settlement and moves
 only the exact amounts authorized by each wallet.
 
+## Product workflow
+
+The primary CipherMesh path is `Overview` → `Create private negotiation` →
+`/private-negotiation`. That workspace owns wallet connection, signed private
+intents, genuine EZKL evidence verification, separate application checks,
+deterministic batch matching, personal allocation authorization, exact ERC-20
+allowance, atomic DvP submission, and receipt/history reconciliation.
+
+There is no separate settlement page in the product navigation. Existing
+`/private-negotiation/<session-id>` bilateral records remain readable as a
+supporting capability and retain their original fixture-proof disclosures.
+
 ## Protocol identity
 
 - EIP-712 name: `CipherMeshPrivateSettlement`

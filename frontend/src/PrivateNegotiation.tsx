@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { ApiError, api, type PrivateNegotiationView } from "./api";
-import { navigate } from "./app/router";
+import { PrivateSettlementWorkspace } from "./private-settlement/PrivateSettlementWorkspace";
 import { KeyValue, SectionTitle, StateView, StatusPill } from "./shared/components";
 
 const FLOW = ["Sign", "Propose", "Commit", "Validate", "Allocate", "Settle"];
@@ -32,18 +32,6 @@ export function PrivateNegotiation({ sessionId }: { sessionId?: string }) {
     if (sessionId) void load(sessionId);
   }, [sessionId]);
 
-  const create = async () => {
-    setBusy(true);
-    try {
-      const created = await api.createPrivateNegotiationDemo();
-      navigate(`/private-negotiation/${created.session.session_id}`);
-    } catch (value) {
-      setError(value as ApiError);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const residualAction = async (action: string) => {
     if (!data?.residual) return;
     setBusy(true);
@@ -72,20 +60,7 @@ export function PrivateNegotiation({ sessionId }: { sessionId?: string }) {
     }
   };
 
-  if (!sessionId && !data) {
-    return <main className="negotiation-page">
-      <header className="page-header"><div><p className="eyebrow">PRIMARY PRODUCT PATH</p><h1>Private agent negotiation</h1><p>Independently authorized agents negotiate acceptable public terms without exposing their complete private mandates.</p></div></header>
-      <div className="negotiation-environment">PRIVATE MANDATES · VERIFIED AGREEMENT · TEST-ASSET ENVIRONMENT</div>
-      <section className="panel negotiation-intro">
-        <p className="eyebrow">DETERMINISTIC 100 / 80 DEMO</p>
-        <h2>Alice Agent and Bob Agent agree bilaterally on 80 units.</h2>
-        <p>Every agreement is bound to authority, private feasibility, shared terms, freshness, and two-party consent.</p>
-        <p>The agreed portion settles independently. Residual control returns to the originating agent.</p>
-        {error && <p className="form-error">{error.code}: {error.message}</p>}
-        <button disabled={busy} onClick={() => void create()}>{busy ? "Creating…" : "Open minimal-disclosure demo"}</button>
-      </section>
-    </main>;
-  }
+  if (!sessionId) return <PrivateSettlementWorkspace />;
 
   return <main className="negotiation-page">
     <header className="page-header"><div><p className="eyebrow">PRIVATE NEGOTIATION · {sessionId?.slice(0, 12)}</p><h1>Bilateral agreement workspace</h1><p>CipherMesh verifies and records what the two agents jointly agreed. Authority remains with each Principal.</p></div><StatusPill status={data?.session.status || "LOADING"} /></header>

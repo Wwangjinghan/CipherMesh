@@ -366,7 +366,7 @@ export function PrivateSettlementWorkspace() {
   const actualReceiveDecimals = ownAllocation?.privateAllocation.side === "BUY" ? config?.baseDecimals ?? 8 : config?.quoteDecimals ?? 6;
 
   return <main className="private-settlement-page">
-    <header className="page-header"><div><p className="eyebrow">Private Batch Settlement · V2 DvP</p><h1>Private negotiation and settlement</h1><p>Three wallets authorize a private offchain match, then settle the frozen allocation in one MetaMask transaction.</p></div><span className="private-settlement-pill">ISOLATED FROM V1</span></header>
+    <header className="page-header"><div><p className="eyebrow">Private Batch Settlement · V2 DvP</p><h1>Private negotiation and settlement</h1><p>Three wallets create signed private intents, verify evidence, authorize their exact allocations, and settle the frozen batch in one MetaMask transaction.</p></div><span className="private-settlement-pill">ATOMIC V2 DVP</span></header>
     <section className="private-settlement-warning"><strong>Research prototype</strong><span>Experimental verification boundary. Current artifact check mode: UNSAFE. EZKL proof verified offchain. The settlement contract verifies the service permit; it does not verify the EZKL proof.</span></section>
 
     <section className="private-settlement-panel private-settlement-wallet">

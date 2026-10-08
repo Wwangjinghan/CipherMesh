@@ -21,6 +21,11 @@ ignored Flask configuration is
 `.runtime/private-settlement/sepolia-api.ps1`. Deployment uses test ERC-20
 assets with 8 base decimals and 6 quote decimals.
 
+Run Flask and the frontend locally, then open
+`http://127.0.0.1:5173/private-negotiation`. The browser connects participant
+MetaMask wallets directly to Sepolia; the former parallel settlement route is
+not part of the product interface.
+
 After a successful wallet-submitted settlement, audit its public receipt:
 
 ```powershell

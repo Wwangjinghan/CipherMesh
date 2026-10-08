@@ -3,6 +3,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 
+const settlementConfig = {
+  chainId: 31337,
+  settlementContract: "0x2000000000000000000000000000000000000002",
+  baseToken: "0x3000000000000000000000000000000000000003",
+  quoteToken: "0x4000000000000000000000000000000000000004",
+  baseDecimals: 8,
+  quoteDecimals: 6,
+  pairId: `0x${"11".repeat(32)}`,
+  intentPolicyHash: `0x${"22".repeat(32)}`,
+  verifierEpoch: 1,
+  unsafeEzklOptIn: true,
+  environment: "research-testnet",
+  proofVerification: "offchain-ezkl",
+  artifactCheckMode: "UNSAFE",
+  contractVerifiesEzkl: false,
+  verifierTrustModel: "trusted-service",
+};
+
 
 const view = {
   session: { session_id: "session-private-17", status: "SETTLED", compatibility_tag: "BTC-USDT-BILATERAL-V1", deadline: 4102444800000 },
@@ -48,33 +66,30 @@ describe("Private Negotiation product path", () => {
     vi.unstubAllGlobals();
   });
 
-  it("is a primary route while preserving the Legacy Netting compatibility entry", () => {
-    vi.stubGlobal("fetch", vi.fn());
+  it("hosts the wallet-authorized batch workflow on the primary private negotiation route", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => response(settlementConfig)));
     render(<App />);
-    expect(screen.getByRole("heading", { name: "Private agent negotiation" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Private negotiation and settlement" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Private negotiation/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Legacy netting/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Proof boundary/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Private settlement/ })).not.toBeInTheDocument();
     expect(screen.getByText("Demo environment")).toBeInTheDocument();
     expect(screen.getByText("Test assets")).toBeInTheDocument();
-    expect(screen.getByText(/Alice Agent and Bob Agent agree bilaterally on 80 units/)).toBeInTheDocument();
-    expect(screen.getByText("PRIVATE MANDATES · VERIFIED AGREEMENT · TEST-ASSET ENVIRONMENT")).toBeInTheDocument();
-    expect(screen.queryByText(/FIXTURE PROOFS · SIMULATED ZK STATUS/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/MOCK RESIDUAL ROUTING/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/NO REAL FUNDS/)).not.toBeInTheDocument();
+    expect(screen.getByText("ATOMIC V2 DVP")).toBeInTheDocument();
+    expect(await screen.findByText(/Experimental verification boundary/)).toBeInTheDocument();
   });
 
-  it("creates the fixture through the public-only demo request", async () => {
+  it("loads settlement configuration without creating a fixture negotiation session", async () => {
     const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
-      () => response(view),
+      () => response(settlementConfig),
     );
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: "Open minimal-disclosure demo" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/private-negotiation/session-private-17"));
-    const call = fetchMock.mock.calls[0]!;
-    expect(String(call[0])).toContain("/api/negotiations/demo");
-    expect(JSON.parse(String((call[1] as RequestInit).body))).toEqual({ deterministic_seed: 17 });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(String(fetchMock.mock.calls[0]![0])).toContain("/api/private-settlements/config");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/negotiations/demo"))).toBe(false);
+    expect(window.location.pathname).toBe("/private-negotiation");
   });
 
   it("renders product results first and keeps proof truth behind progressive disclosure", async () => {

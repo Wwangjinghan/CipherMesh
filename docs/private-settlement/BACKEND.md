@@ -17,6 +17,11 @@ intent typed data, batch preparation/status, personal allocation packages,
 allocation signature/decline, immutable settlement calldata, wallet transaction
 tracking, index synchronization and owner history.
 
+The frontend consumes these resources from the core
+`/private-negotiation` workspace. The older bilateral negotiation session view
+is retained under `/private-negotiation/<session-id>` for existing records, but
+it is not a second product entry or a substitute for the V2 settlement flow.
+
 EZKL continues to run through the existing isolated worker subprocess. Proof
 bytes are not treated as application intent bindings. The service private key
 signs only `BatchPermitV2`; it must differ from an optional operator key. The
