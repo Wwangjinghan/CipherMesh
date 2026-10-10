@@ -71,13 +71,15 @@ describe("Private Negotiation product path", () => {
     render(<App />);
     expect(screen.getByRole("heading", { name: "Private negotiation and settlement" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Private negotiation/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Legacy netting/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Proof boundary/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Proof & trust/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Legacy netting/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Strategic arena/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Private settlement/ })).not.toBeInTheDocument();
     expect(screen.getByText("Demo environment")).toBeInTheDocument();
     expect(screen.getByText("Test assets")).toBeInTheDocument();
-    expect(screen.getByText("ATOMIC V2 DVP")).toBeInTheDocument();
-    expect(await screen.findByText(/Experimental verification boundary/)).toBeInTheDocument();
+    expect(screen.getByText(/Private Batch Settlement.*Atomic DvP/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Experimental verification boundary" })).toBeInTheDocument();
+    expect(screen.getByText("Research/testnet prototype")).toBeInTheDocument();
   });
 
   it("loads settlement configuration without creating a fixture negotiation session", async () => {
@@ -159,7 +161,7 @@ describe("Private Negotiation product path", () => {
     expect(within(execution).getByText("PRESERVED")).toBeInTheDocument();
   });
 
-  it("keeps the complete technical disclosure on the Proof boundary page", async () => {
+  it("separates the four verification layers on the Proof & trust page", async () => {
     window.history.replaceState({}, "", "/zk");
     vi.stubGlobal("fetch", vi.fn(() => response({
       provider: "fixture",
@@ -168,10 +170,14 @@ describe("Private Negotiation product path", () => {
       stability_result: null,
     })));
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Proof boundary" })).toBeInTheDocument();
-    expect(screen.getByText(/separates the negotiation-proof interface from the underlying proof implementation/i)).toBeInTheDocument();
-    expect(screen.getByText(/current acceptance profile uses deterministic proof fixtures/i)).toBeInTheDocument();
-    expect(screen.getByText("What is not proved")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Proof & trust" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "EZKL proof" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Application intent check" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "BatchPermit" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Settlement contract" })).toBeInTheDocument();
+    expect(screen.getByText(/does not prove the intent ID, wallet, direction, quantity/i)).toBeInTheDocument();
+    expect(screen.getByText(/These are application checks.*not constraints proved by the EZKL circuit/i)).toBeInTheDocument();
+    expect(screen.getByText(/settlement contract does not verify the EZKL proof directly/i)).toBeInTheDocument();
     expect(screen.getByText(/current circuit inputs and outputs are public/i)).toBeInTheDocument();
     expect(screen.getByText(/does not prove LLM correctness/i)).toBeInTheDocument();
   });

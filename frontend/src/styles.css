@@ -239,3 +239,11 @@ input[aria-invalid="true"] { border-color: var(--red); }
   .negotiation-verification-grid, .negotiation-execution-evidence { grid-template-columns: 1fr; }
   .header-actions { justify-content: flex-start; }
 }
+.private-overview { border-color: #285365; }
+.private-overview .section-title > div { display: grid; gap: 4px; }
+.private-overview .section-title h2 { margin: 0; }
+.private-overview .mode-grid { margin: 16px 0; }
+.private-overview-trust { display: grid; gap: 5px; margin: 14px 0; border-left: 2px solid #b77a32; padding: 9px 12px; background: #211a11; color: #dcb879; font-size: 11px; line-height: 1.5; }
+.private-overview-trust strong { color: #ffd08a; }
+.research-capabilities .header-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: 14px; }
+.proof-trust-layers article p { line-height: 1.55; }

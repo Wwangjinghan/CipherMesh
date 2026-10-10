@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { privateSettlementApi, type BatchStatus, type PrivateSettlementConfig, type PrivateSettlementIntent, type UserAllocationPackage } from "./api";
-import { formatPrice, formatUnitsExact, parsePriceAtoms, parseUnitsExact } from "./amounts";
+import { privateSettlementApi, type BatchStatus, type PrivateSettlementConfig, type UserAllocationPackage } from "./api";
+import { parsePriceAtoms, parseUnitsExact } from "./amounts";
 import { approveExact, requireWallet, tokenAllowance, tokenBalance, waitReceipt } from "./wallet";
+import { AllocationReview } from "./components/AllocationReview";
+import { BatchPreparationStatus } from "./components/BatchPreparationStatus";
+import { IntentComposer } from "./components/IntentComposer";
+import { ReceiptAndHistory } from "./components/ReceiptAndHistory";
+import { SettlementSubmission } from "./components/SettlementSubmission";
+import { TokenAllowance } from "./components/TokenAllowance";
+import { TrustBoundaryNotice } from "./components/TrustBoundaryNotice";
+import { WalletAndNetwork } from "./components/WalletAndNetwork";
+import { WorkflowProgress } from "./components/WorkflowProgress";
+import { shortValue, type DraftIntent, type WalletAmounts } from "./components/types";
 import "./PrivateSettlementWorkspace.css";
-
-type Draft = { intent: PrivateSettlementIntent; signature: string; proofHex: string; side: "BUY" | "SELL" };
-type WalletAmount = { base: bigint; quote: bigint; baseAllowance: bigint; quoteAllowance: bigint };
 
 const BUYER_A = { side: "BUY" as const, quantity: "6", limit: "66000", maxPay: "400000", minReceive: "4.5" };
 const BUYER_B = { side: "BUY" as const, quantity: "4", limit: "65000", maxPay: "270000", minReceive: "3" };
@@ -17,12 +24,20 @@ function randomNonce(): string {
   return BigInt(`0x${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`).toString();
 }
 
-function short(value: string): string { return `${value.slice(0, 8)}…${value.slice(-6)}`; }
 function atoms(value: string | number | bigint): bigint { return BigInt(value); }
 
 function userError(error: unknown): string {
   if (error && typeof error === "object" && "code" in error && (error as { code: unknown }).code === 4001) return "You rejected the MetaMask request. No signature or transaction was submitted.";
-  return error instanceof Error ? error.message : "The wallet or backend request failed.";
+  const detail = error instanceof Error ? error.message : "";
+  if (/MetaMask was not found/i.test(detail)) return "MetaMask was not found. Install the extension, unlock it, then reconnect.";
+  if (/AbortError|timed out/i.test(detail)) return "The backend request timed out. Query the recorded request or batch before retrying.";
+  if (/Failed to fetch|NetworkError|BACKEND_ERROR/i.test(detail)) return "The local Flask service is unavailable. Start it, confirm the Vite proxy, then retry without changing the signed payload.";
+  if (/PROOF|DECODE|ARTIFACT/i.test(detail)) return `Proof verification failed (${detail}). Upload a genuine proof generated for the configured artifact and matching order direction.`;
+  if (/SIGNAL.*SIDE|SIDE.*SIGNAL/i.test(detail)) return "The verified signal does not satisfy the signed order direction policy. Create a new intent with matching evidence.";
+  if (/INTENT.*EXPIRED|DEADLINE/i.test(detail)) return "The intent or authorization expired. Create and sign a fresh intent; the old signed payload cannot be extended.";
+  if (/NONCE.*CANCEL|NONCE.*USED|REPLAY/i.test(detail)) return "This nonce is cancelled or already used. Create a fresh intent or allocation with a new nonce.";
+  if (/RPC|CHAIN_CONFIG|PAIR_CONFIG/i.test(detail)) return `The configured chain or RPC is unavailable (${detail}). Check the local EVM/Flask configuration and selected MetaMask network.`;
+  return detail || "The wallet or backend request failed. Review the current stage and retry only the same safe action.";
 }
 
 async function signTypedData(owner: string, typedData: unknown): Promise<string> {
@@ -38,8 +53,8 @@ export function PrivateSettlementWorkspace() {
   const [config, setConfig] = useState<PrivateSettlementConfig | null>(null);
   const [account, setAccount] = useState("");
   const [chainId, setChainId] = useState<bigint | null>(null);
-  const [walletAmounts, setWalletAmounts] = useState<WalletAmount | null>(null);
-  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [walletAmounts, setWalletAmounts] = useState<WalletAmounts | null>(null);
+  const [drafts, setDrafts] = useState<DraftIntent[]>([]);
   const [side, setSide] = useState<"BUY" | "SELL">("BUY");
   const [quantity, setQuantity] = useState(BUYER_A.quantity);
   const [limitPrice, setLimitPrice] = useState(BUYER_A.limit);
@@ -225,7 +240,7 @@ export function PrivateSettlementWorkspace() {
       const signature = await signTypedData(account, packageData.typedData);
       setDrafts((old) => [...old, { intent: packageData.intent, signature, proofHex, side }]);
       setProofHex(""); setProofName("");
-      setMessage(`${side} intent signed by ${short(account)}. Keep this page open while the other wallets add their orders.`);
+      setMessage(`${side} intent signed by ${shortValue(account)}. Keep this page open while the other wallets add their orders.`);
     } catch (cause) { setError(userError(cause)); }
     finally { setBusy(""); }
   };
@@ -282,7 +297,7 @@ export function PrivateSettlementWorkspace() {
     setBusy("approve"); setError(""); setMessage("");
     try {
       const hash = await approveExact(payToken, config.settlementContract, account, amount);
-      setTxHash(hash); setMessage(`MetaMask submitted token approval ${short(hash)}. Waiting for the token receipt.`);
+      setTxHash(hash); setMessage(`MetaMask submitted token approval ${shortValue(hash)}. Waiting for the token receipt.`);
       const receipt = await waitReceipt(hash);
       if (receipt.status !== 1n) throw new Error("Token approval reverted. No settlement was attempted.");
       await refreshFunds(); setMessage("Token allowance confirmed. This approved token use only; it did not sign your allocation or settle the batch.");
@@ -305,7 +320,7 @@ export function PrivateSettlementWorkspace() {
         from: account, to: transaction.to, value: transaction.value, data: transaction.data,
       }] });
       if (typeof hash !== "string") throw new Error("MetaMask did not return a settlement transaction hash.");
-      setTxHash(hash); setMessage(`Settlement transaction ${short(hash)} submitted. Waiting for its receipt; this is not yet confirmation.`);
+      setTxHash(hash); setMessage(`Settlement transaction ${shortValue(hash)} submitted. Waiting for its receipt; this is not yet confirmation.`);
       let tracked = false;
       for (let attempt = 0; attempt < 8; attempt += 1) {
         try {
@@ -364,108 +379,26 @@ export function PrivateSettlementWorkspace() {
   const ownCredit = ownAllocation ? atoms(ownAllocation.allocation.baseCreditAtoms as string | number) + atoms(ownAllocation.allocation.quoteCreditAtoms as string | number) : 0n;
   const actualReceiveToken = ownAllocation?.privateAllocation.side === "BUY" ? "tBTC" : "tUSDC";
   const actualReceiveDecimals = ownAllocation?.privateAllocation.side === "BUY" ? config?.baseDecimals ?? 8 : config?.quoteDecimals ?? 6;
+  const currentDraft = drafts.find((draft) => draft.intent.owner.toLowerCase() === account.toLowerCase());
+  const participantRole = ownAllocation?.privateAllocation.side ?? currentDraft?.side ?? "Not assigned";
+  const participantMatch = ownAllocation ? "Verified batch participant" : currentDraft ? "Signed intent staged" : "Not yet registered";
 
   return <main className="private-settlement-page">
-    <header className="page-header"><div><p className="eyebrow">Private Batch Settlement · V2 DvP</p><h1>Private negotiation and settlement</h1><p>Three wallets create signed private intents, verify evidence, authorize their exact allocations, and settle the frozen batch in one MetaMask transaction.</p></div><span className="private-settlement-pill">ATOMIC V2 DVP</span></header>
-    <section className="private-settlement-warning"><strong>Research prototype</strong><span>Experimental verification boundary. Current artifact check mode: UNSAFE. EZKL proof verified offchain. The settlement contract verifies the service permit; it does not verify the EZKL proof.</span></section>
-
-    <section className="private-settlement-panel private-settlement-wallet">
-      <div><p className="eyebrow">STEP 1 · WALLET AND NETWORK</p><h2>{account ? "Wallet connected" : "Connect a MetaMask wallet"}</h2>
-        <p className="private-settlement-subtle">Each participant connects their own wallet. Account changes clear the old account's local allocation prompt; signed server state remains queryable.</p></div>
-      <button type="button" onClick={() => void connectWallet()}>{account ? "Reconnect wallet" : "Connect MetaMask"}</button>
-      <div className="private-settlement-wallet-meta"><span>Account <b>{account || "Not connected"}</b></span><span>Network <b>{chainId === null ? "Unknown" : `${chainId}${networkMatches ? " · configured" : " · switch required"}`}</b></span><span>Role <b>{ownAllocation?.privateAllocation.side ?? (drafts.find((draft) => draft.intent.owner.toLowerCase() === account.toLowerCase())?.side ?? "Not assigned")}</b></span></div>
-      {config && !networkMatches && <button className="private-settlement-secondary" type="button" onClick={() => void switchNetwork()}>Switch to configured chain {config.chainId}</button>}
-      {config && account && networkMatches && <div className="private-settlement-wallet-meta"><span>tBTC balance <b>{walletAmounts ? formatUnitsExact(walletAmounts.base, config.baseDecimals) : "Reading…"}</b></span><span>tUSDC balance <b>{walletAmounts ? formatUnitsExact(walletAmounts.quote, config.quoteDecimals) : "Reading…"}</b></span><span>V2 contract <b>{short(config.settlementContract)}</b></span></div>}
-    </section>
+    <header className="page-header"><div><p className="eyebrow">Private Batch Settlement · Atomic DvP</p><h1>Private negotiation and settlement</h1><p>Participants sign private trading intents. A trusted verifier service checks EZKL evidence and application policies, eligible intents are matched in a batch, each participant approves the exact personal allocation, and the final token exchange settles atomically onchain.</p></div><span className="private-settlement-pill">TEST ASSETS</span></header>
+    <TrustBoundaryNotice />
+    <WorkflowProgress account={account} hasSignedDraft={Boolean(currentDraft) || Boolean(batchId)} requestState={requestState} batchId={batchId} allocation={ownAllocation} fundingReady={fundingReady} batchStatus={batchStatus} txHash={txHash} />
+    <WalletAndNetwork config={config} account={account} chainId={chainId} networkMatches={networkMatches} role={participantRole} participantMatch={participantMatch} walletAmounts={walletAmounts} onConnect={() => void connectWallet()} onSwitchNetwork={() => void switchNetwork()} />
 
     <div className="private-settlement-step-grid">
-      <section className="private-settlement-panel">
-        <p className="eyebrow">STEP 2 · SIGN AN INTENT</p><h2>Add this wallet's order</h2>
-        <p className="private-settlement-subtle">Amounts are exact token units: tBTC has 8 decimals, tUSDC has 6. No JavaScript floating point is used for token amounts.</p>
-        <div className="private-settlement-example-row"><button type="button" className="private-settlement-link" onClick={() => loadExample("buyerA")}>Load buyer example A</button><button type="button" className="private-settlement-link" onClick={() => loadExample("buyerB")}>Buyer example B</button><button type="button" className="private-settlement-link" onClick={() => loadExample("seller")}>Seller example</button></div>
-        <div className="private-settlement-form">
-          <label>Direction<select value={side} onChange={(event) => setSide(event.target.value as "BUY" | "SELL")}><option value="BUY">BUY tBTC using tUSDC</option><option value="SELL">SELL tBTC for tUSDC</option></select></label>
-          <label>Original tBTC quantity<input value={quantity} onChange={(event) => setQuantity(event.target.value)} inputMode="decimal" /></label>
-          <label>Limit price (tUSDC / tBTC)<input value={limitPrice} onChange={(event) => setLimitPrice(event.target.value)} inputMode="decimal" /></label>
-          <label>Maximum pay ({side === "BUY" ? "tUSDC" : "tBTC"})<input value={maxPay} onChange={(event) => setMaxPay(event.target.value)} inputMode="decimal" /></label>
-          <label>Minimum receive ({side === "BUY" ? "tBTC" : "tUSDC"})<input value={minReceive} onChange={(event) => setMinReceive(event.target.value)} inputMode="decimal" /></label>
-          <label className="private-settlement-proof-label">Real EZKL proof JSON<input type="file" accept=".json,application/json" onChange={(event) => void handleProof(event.target.files?.[0])} /><small>{proofName || "Generate with scripts/generate-private-settlement-proof.py; proof bytes are sent to the Flask worker for real verification."}</small></label>
-        </div>
-        <button type="button" disabled={!account || !networkMatches || !proofHex || busy !== "" || Boolean(batchId)} onClick={() => void stageIntent()}>{busy === "intent" ? "Waiting for MetaMask…" : "Review and sign IntentV2"}</button>
-        <div className="private-settlement-privacy-note">The page displays the connected wallet's own order. Draft proofs stay in memory until submitted; they are not saved to browser storage. The local Flask API has no user login, so keep this demo service on localhost.</div>
-      </section>
-
-      <section className="private-settlement-panel">
-        <p className="eyebrow">STEP 3 · VERIFY AND MATCH</p><h2>Three participant batch</h2>
-        <div className="private-settlement-counts"><span><b>{drafts.length}</b> signed intents staged</span><span><b>{sideCounts.buys}</b> BUY</span><span><b>{sideCounts.sells}</b> SELL</span></div>
-        <p className="private-settlement-subtle">A batch needs at least two BUY wallets and one SELL wallet. This page shows your own intent and signed participant counts; the local Flask API is unauthenticated and must not be exposed as a public service.</p>
-        <button type="button" disabled={drafts.length < 3 || sideCounts.buys < 2 || sideCounts.sells < 1 || busy !== "" || Boolean(batchId)} onClick={() => void prepareBatch()}>{busy === "prepare" ? "Verifying real proofs and matching…" : "Submit signed intents for proof verification"}</button>
-        {requestKey && <div className="private-settlement-state-row"><span>Prepare request</span><b>{requestState || "PENDING"}</b><small>{short(requestKey)}</small></div>}
-        <p className="private-settlement-subtle">The page submits each wallet's real proof to Flask. Flask verifies against its configured artifact, checks intent signatures and policy separately, and computes the fills. No fixture or mock success path is used.</p>
-      </section>
+      <IntentComposer account={account} networkMatches={networkMatches} side={side} quantity={quantity} limitPrice={limitPrice} maxPay={maxPay} minReceive={minReceive} proofName={proofName} proofReady={Boolean(proofHex)} busy={busy} batchExists={Boolean(batchId)} onSide={setSide} onQuantity={setQuantity} onLimitPrice={setLimitPrice} onMaxPay={setMaxPay} onMinReceive={setMinReceive} onProof={(file) => void handleProof(file)} onExample={loadExample} onSign={() => void stageIntent()} />
+      <BatchPreparationStatus draftCount={drafts.length} sideCounts={sideCounts} requestKey={requestKey} requestState={requestState} busy={busy} batchExists={Boolean(batchId)} onPrepare={() => void prepareBatch()} />
     </div>
 
     {batchId && <>
-      <section className="private-settlement-panel">
-        <p className="eyebrow">STEP 4 · REVIEW AND AUTHORIZE YOUR ALLOCATION</p><h2>Frozen batch <code>{short(batchId)}</code></h2>
-        <div className="private-settlement-batch-top"><div><span>Batch hash</span><code>{batchHash}</code></div><div><span>Batch state</span><b className={`private-settlement-state state-${batchStatus?.status.toLowerCase()}`}>{batchStatus?.status || "Loading…"}</b></div></div>
-        <div className="private-settlement-sign-progress"><strong>{batchStatus?.signedCount ?? 0} / {batchStatus?.requiredSignatureCount ?? 3} allocation signatures</strong><span>Only counts are shared; participant intent details remain private to each allocation endpoint.</span></div>
-        {ownAllocation && <div className="private-settlement-allocation">
-          <div className="private-settlement-allocation-heading"><div><span className="private-settlement-role">YOUR {ownAllocation.privateAllocation.side}</span><h3>Review exact batch fills</h3></div><code>{short(ownAllocation.privateAllocation.intentId)}</code></div>
-          <div className="private-settlement-allocation-grid">
-            <div><span>Original order</span><b>{formatUnitsExact(ownAllocation.privateAllocation.originalQuantityBaseAtoms, config?.baseDecimals ?? 8)} tBTC</b></div>
-            <div><span>Filled</span><b>{formatUnitsExact(ownAllocation.privateAllocation.filledQuantityBaseAtoms, config?.baseDecimals ?? 8)} tBTC</b></div>
-            <div><span>Unfilled</span><b>{formatUnitsExact(ownAllocation.privateAllocation.unfilledQuantityBaseAtoms, config?.baseDecimals ?? 8)} tBTC</b></div>
-            <div><span>Your limit</span><b>{formatPrice(ownAllocation.privateAllocation.limitPriceQuoteAtomsPerBaseAtom, config?.quoteDecimals ?? 6, config?.baseDecimals ?? 8)} tUSDC / tBTC</b></div>
-            <div><span>Uniform clearing price</span><b>{formatPrice(ownAllocation.privateAllocation.clearingPriceQuoteAtomsPerBaseAtom, config?.quoteDecimals ?? 6, config?.baseDecimals ?? 8)} tUSDC / tBTC</b></div>
-            <div><span>Actual pay</span><b>{formatUnitsExact(ownDebit, payDecimals ?? 6)} {ownAllocation.privateAllocation.side === "BUY" ? "tUSDC" : "tBTC"}</b></div>
-            <div><span>Maximum pay</span><b>{formatUnitsExact(ownAllocation.privateAllocation.maxPayAtoms, payDecimals ?? 6)} {ownAllocation.privateAllocation.side === "BUY" ? "tUSDC" : "tBTC"}</b></div>
-            <div><span>Actual receive</span><b>{formatUnitsExact(ownCredit, actualReceiveDecimals)} {actualReceiveToken}</b></div>
-            <div><span>Minimum receive</span><b>{formatUnitsExact(ownAllocation.privateAllocation.minReceiveAtoms, actualReceiveDecimals)} {actualReceiveToken}</b></div>
-          </div>
-          <div className="private-settlement-fill-list">{ownAllocation.privateAllocation.fills.map((fill, index) => <span key={`${fill.quantityBaseAtoms}-${index}`}>Fill {index + 1}: {formatUnitsExact(fill.quantityBaseAtoms, 8)} tBTC × {formatPrice(fill.priceQuoteAtomsPerBaseAtom, 6, 8)} = {formatUnitsExact(fill.quoteAmountAtoms, 6)} tUSDC</span>)}</div>
-          <div className="private-settlement-consent">Signing below authorizes these exact batch fills, debits, credits, nonce and deadline. It is separate from the IntentV2 signature and from any token allowance or settlement transaction.</div>
-          {ownAllocation.signature ? <div className="private-settlement-success-note">This wallet's allocation signature is stored by Flask.</div> : <div className="private-settlement-actions"><button type="button" disabled={!networkMatches || ownAllocation.status !== "AWAITING_USER_SIGNATURES" || busy !== ""} onClick={() => void signAllocation()}>{busy === "allocation" ? "Waiting for MetaMask…" : "Sign frozen allocation with MetaMask"}</button><button type="button" className="private-settlement-danger" disabled={!networkMatches || ownAllocation.status !== "AWAITING_USER_SIGNATURES" || busy !== ""} onClick={() => void cancelOffchain()}>Decline this batch</button></div>}
-        </div>}
-        {!ownAllocation && account && <p className="private-settlement-subtle">This connected account has no allocation in the current batch. Switch MetaMask to a participant account to review its private allocation.</p>}
-      </section>
-
-      {ownAllocation && <section className="private-settlement-panel">
-        <p className="eyebrow">STEP 5 · TOKEN ALLOWANCE</p><h2>Approve the exact token debit</h2>
-        <div className="private-settlement-separation"><div><strong>1 · Approve token use</strong><span>ERC‑20 allowance to the V2 contract, up to this allocation's spend.</span></div><div><strong>2 · Sign allocation</strong><span>EIP‑712 authorization of your exact fills and amounts.</span></div><div><strong>3 · Submit settlement</strong><span>One `settleBatch` transaction after every user's signatures.</span></div></div>
-        <div className="private-settlement-funding"><span>{ownAllocation.privateAllocation.side === "BUY" ? "tUSDC" : "tBTC"} required</span><b>{formatUnitsExact(ownDebit, payDecimals ?? 6)} · balance {walletAmounts ? formatUnitsExact(currentBalance, payDecimals ?? 6) : "reading"} · allowance {walletAmounts ? formatUnitsExact(currentAllowance, payDecimals ?? 6) : "reading"}</b></div>
-        <button type="button" disabled={!networkMatches || !ownAllocation.signature || busy !== "" || fundingReady || currentBalance < payAtoms} onClick={() => void approveTokens()}>{busy === "approve" ? "Waiting for token transaction…" : fundingReady ? "Required allowance confirmed" : "Approve exact debit in MetaMask"}</button>
-        {currentBalance < payAtoms && <p className="private-settlement-error">Insufficient token balance for this allocation. Add test tokens before settlement.</p>}
-      </section>}
-
-      <section className="private-settlement-panel">
-        <p className="eyebrow">STEP 6 · ONCHAIN SETTLEMENT</p><h2>Submit the frozen batch</h2>
-        <p className="private-settlement-subtle">V2 `settleBatch` is permissionless. This button asks the connected participant's MetaMask to send the server-recomputed calldata. Flask then verifies that transaction input matches the frozen batch and tracks its receipt. No service/operator key signs for the wallet.</p>
-        {!localDemo && <div className="private-settlement-warning inline"><strong>Wallet submission is enabled on the configured chain.</strong><span>Review the chain and destination carefully in MetaMask.</span></div>}
-        {localDemo && <div className="private-settlement-warning inline"><strong>Local chain {config?.chainId} only.</strong><span>This is an explicit wallet transaction; the local-only Flask operator relay is not exposed by this page.</span></div>}
-        <button type="button" disabled={!networkMatches || !["READY_TO_SUBMIT", "FAILED_ONCHAIN"].includes(batchStatus?.status ?? "") || !fundingReady || busy !== ""} onClick={() => void settle()}>{busy === "settle" ? "Waiting for MetaMask / receipt…" : batchStatus?.status === "FAILED_ONCHAIN" ? "Retry same frozen settleBatch in MetaMask" : "Review and submit settleBatch in MetaMask"}</button>
-        {txHash && <div className="private-settlement-state-row"><span>Last wallet transaction</span><a href="#transaction" onClick={(event) => event.preventDefault()}>{txHash}</a><button type="button" className="private-settlement-link" onClick={() => void refreshBatch()}>Refresh status</button></div>}
-        {batchStatus?.txHash && <div className="private-settlement-state-row"><span>Backend receipt transaction</span><code>{batchStatus.txHash}</code><b>{batchStatus.status}</b></div>}
-        {batchStatus?.status === "EXPIRED" || batchStatus?.status === "CANCELLED" ? <p className="private-settlement-error">This batch is immutable and no longer submit-ready. Start a new batch with fresh intent/allocation signatures; this page will not replace its fills.</p> : null}
-        {batchStatus?.errorCode && <p className="private-settlement-error">{batchStatus.errorCode}</p>}
-        {batchStatus && ["CONFIRMED", "EXPIRED", "CANCELLED"].includes(batchStatus.status) && <button type="button" className="private-settlement-secondary" onClick={startNewBatch}>Start a new batch with fresh signatures</button>}
-        <button type="button" className="private-settlement-secondary" onClick={() => void refreshHistory()}>Sync V2 events and refresh history</button>
-      </section>
-
-      <section className="private-settlement-panel">
-        <p className="eyebrow">STEP 7 · RECEIPT AND HISTORY</p><h2>Chain confirmed results</h2>
-        <div className="private-settlement-state-row"><span>Batch status</span><b>{batchStatus?.status ?? "Waiting"}</b></div>
-        <div className="private-settlement-state-row"><span>Receipt / block</span><b>{batchStatus?.receiptStatus === 1 ? `success · ${batchStatus.blockNumber ?? "indexing"}` : batchStatus?.receiptStatus === 0 ? "reverted" : "pending / not indexed"}</b></div>
-        <div className="private-settlement-state-row"><span>Batch ID</span><code>{batchId}</code></div><div className="private-settlement-state-row"><span>Batch hash</span><code>{batchHash}</code></div>
-        {batchStatus?.status === "CONFIRMED" && <div className="private-settlement-success-note">The Flask indexer observed the V2 `BatchSettled` event. Personal FillSettled history below comes from chain logs.</div>}
-        <div className="private-settlement-history">{history.map((entry, index) => {
-          const args = (entry.args ?? {}) as Record<string, unknown>;
-          const fillSummary = entry.event === "FillSettled"
-            ? `${formatUnitsExact(String(args.quantityBaseAtoms), 8)} tBTC ↔ ${formatUnitsExact(String(args.quoteAmountAtoms), 6)} tUSDC`
-            : "Nonce or batch event";
-          return <div key={`${String(entry.txHash)}-${String(entry.logIndex)}-${index}`}><b>{String(entry.event)}</b><code>{String(entry.txHash)}</code><span>{fillSummary} · block {String(entry.blockNumber)} · log {String(entry.logIndex)}</span></div>;
-        })}{history.length === 0 && <p className="private-settlement-subtle">No indexed history for the connected wallet yet.</p>}</div>
-      </section>
+      <AllocationReview batchId={batchId} batchHash={batchHash} batchStatus={batchStatus} allocation={ownAllocation} account={account} config={config} busy={busy} networkMatches={networkMatches} ownDebit={ownDebit} ownCredit={ownCredit} payDecimals={payDecimals ?? 6} receiveDecimals={actualReceiveDecimals} receiveToken={actualReceiveToken} onSign={() => void signAllocation()} onDecline={() => void cancelOffchain()} />
+      {ownAllocation && <TokenAllowance side={ownAllocation.privateAllocation.side} ownDebit={ownDebit} payDecimals={payDecimals ?? 6} balance={currentBalance} allowance={currentAllowance} amountsLoaded={Boolean(walletAmounts)} allocationSigned={Boolean(ownAllocation.signature)} networkMatches={networkMatches} fundingReady={fundingReady} busy={busy} onApprove={() => void approveTokens()} />}
+      <SettlementSubmission localDemo={localDemo} configuredChainId={config?.chainId} networkMatches={networkMatches} fundingReady={fundingReady} batchStatus={batchStatus} txHash={txHash} busy={busy} onSettle={() => void settle()} onRefresh={() => void refreshBatch()} onHistory={() => void refreshHistory()} onStartNew={startNewBatch} />
+      <ReceiptAndHistory batchId={batchId} batchHash={batchHash} batchStatus={batchStatus} history={history} />
     </>}
 
     {(message || error) && <div role={error ? "alert" : "status"} className={error ? "private-settlement-error-banner" : "private-settlement-message"}>{error || message}<button type="button" className="private-settlement-link" onClick={() => { setError(""); setMessage(""); }}>Dismiss</button></div>}

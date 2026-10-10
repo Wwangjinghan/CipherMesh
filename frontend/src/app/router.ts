@@ -14,12 +14,9 @@ export type Route =
 export const NAV = [
   ["/", "Overview", "O"],
   ["/private-negotiation", "Private negotiation", "P"],
-  ["/create", "Create task", "+"],
-  ["/netting", "Legacy netting", "N"],
-  ["/strategic", "Strategic arena", "S"],
   ["/privacy", "Privacy", "P"],
   ["/evaluation", "Evaluation", "E"],
-  ["/zk", "Proof boundary", "Z"],
+  ["/zk", "Proof & trust", "Z"],
 ] as const;
 
 export function routeFromPath(pathname: string): Route {

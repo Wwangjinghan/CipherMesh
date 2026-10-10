@@ -118,12 +118,13 @@ describe("Strategic Coordination Arena", () => {
     vi.unstubAllGlobals();
   });
 
-  it("is integrated into the application route and navigation", async () => {
+  it("remains available as a compatibility route without occupying the primary navigation", async () => {
     expect(routeFromPath("/strategic")).toEqual({ page: "strategic" });
     expect(routeFromPath("/netting/batch-existing")).toEqual({ page: "netting", batchId: "batch-existing" });
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Strategic Coordination Arena" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Strategic arena/i })).toHaveClass("active");
+    expect(screen.queryByRole("button", { name: /Strategic arena/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Private negotiation/i })).toBeInTheDocument();
   });
 
   it("keeps all six flow steps and statuses while applying the finalist responsive rules", async () => {

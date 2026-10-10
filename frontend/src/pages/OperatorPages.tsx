@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api, type CoordinationIntent, type CoordinationView, type PrivacyDisclosure as PrivacyDisclosureData } from "../api";
 import { useLoad, useTaskPolling } from "../hooks";
 import { navigate } from "../app/router";
+import { SettlementOverview } from "../private-settlement/components/SettlementOverview";
 import { KeyValue, Metric, SectionTitle, StateView, StatusPill } from "../shared/components";
+import { ResearchCapabilities } from "./ResearchCapabilities";
 import {
   approvalTiming,
   formatExpiry,
@@ -67,6 +69,7 @@ export function Overview() {
           <button onClick={openNegotiation}>Create private negotiation</button>
         </div>
       </header>
+      <SettlementOverview />
       <StateView loading={state.loading} error={state.error}>
         {data && <>
           <div className="simulation-banner operational-banner">SYSTEM CONNECTED · BACKEND-AUTHORITATIVE · AUDIT TRAIL ENABLED</div>
@@ -90,6 +93,7 @@ export function Overview() {
               <KeyValue label="Recording generation" value={data.operational.recording_generation_id || "NOT INITIALIZED"} title={data.operational.recording_generation_id || undefined} />
             </div>
           </details>
+          <ResearchCapabilities />
           <section className="grid two">
             <div className="panel">
               <SectionTitle title="Component readiness" note="Sanitised backend checks" />
@@ -358,8 +362,16 @@ export function ZKProof() {
   const state = useLoad(api.zk, []);
   const data = state.data;
   const stability = data?.stability_result as any;
-  return <main><header className="page-header"><div><p className="eyebrow">TECHNICAL EVIDENCE</p><h1>Proof boundary</h1><p className="muted">CipherMesh separates the negotiation-proof interface from the underlying proof implementation. The current acceptance profile uses deterministic proof fixtures, while the protocol schema preserves the commitments, public inputs, and verification boundaries required by a future zero-knowledge negotiation circuit.</p></div></header>
+  return <main><header className="page-header"><div><p className="eyebrow">EXPERIMENTAL VERIFICATION BOUNDARY</p><h1>Proof &amp; trust</h1><p className="muted">CipherMesh uses four distinct verification layers. Each layer makes a narrower claim and must not be presented as if the settlement contract directly verified the EZKL proof.</p></div></header>
+    <section className="private-settlement-warning"><strong>Research/testnet prototype</strong><span>Current artifact check mode: UNSAFE · offchain EZKL verification · trusted verifier service · contract does not verify EZKL directly.</span></section>
+    <section className="grid two proof-trust-layers" aria-label="Private settlement verification layers">
+      <article className="panel"><p className="eyebrow">LAYER 1</p><h2>EZKL proof</h2><p>Proves the Bollinger circuit computation over its public price inputs and public outputs, including the decoded signal.</p><p className="muted">It does not prove the intent ID, wallet, direction, quantity, limit price, token pair, batch or settlement.</p></article>
+      <article className="panel"><p className="eyebrow">LAYER 2</p><h2>Application intent check</h2><p>The trusted verifier service recovers the IntentV2 wallet signature and checks signal/side policy, allowed tokens, integer quantity and price, nonce, deadline, artifact and configured policy.</p><p className="muted">These are application checks. They are not constraints proved by the EZKL circuit.</p></article>
+      <article className="panel"><p className="eyebrow">LAYER 3</p><h2>BatchPermit</h2><p>The verifier service signs the final batch hash, proof evidence root, intent check root, policy hash, verifier epoch and expiry.</p><p className="muted">The permit attests that the service completed its offchain checks. Compromise of that service remains a trust risk.</p></article>
+      <article className="panel"><p className="eyebrow">LAYER 4</p><h2>Settlement contract</h2><p>Checks the EIP-712 domain, intent and allocation signatures, BatchPermit signer and epoch, nonces, replay protection, batch roots, limits, payment caps, minimum receipts, conservation, allowance, balance, atomic transfers and reentrancy protection.</p><p className="muted">The settlement contract does not verify the EZKL proof directly.</p></article>
+    </section>
     <StateView loading={state.loading} error={state.error}>{data && <>
+      <div className="section-title"><h2>Research provider telemetry</h2><span>Existing proof-provider measurements; separate from V2 contract verification</span></div>
       <section className="mode-grid"><Metric label="Provider" value={String(data.provider).toUpperCase()} accent="violet" />
         <Metric label="Circuit" value={String(data.circuit_version)} accent="violet" /><Metric label="Model" value={String(data.model_version)} />
         <Metric label="Continuous verify" value={stability ? `${stability.prove_seconds.count}/${stability.prove_seconds.count}` : "unavailable"} />
@@ -369,7 +381,7 @@ export function ZKProof() {
         <KeyValue label="Prove p50 / p95" value={stability ? `${stability.prove_seconds.p50.toFixed(2)} / ${stability.prove_seconds.p95.toFixed(2)} s` : "unavailable"} />
         <KeyValue label="Verify p50 / p95" value={stability ? `${stability.verify_seconds.p50.toFixed(2)} / ${stability.verify_seconds.p95.toFixed(2)} s` : "unavailable"} />
         <KeyValue label="Proof size" value={stability ? `≈${Math.round(stability.proof_sizes[0] / 1024)} KiB` : "unavailable"} />
-      </div><div className="panel boundary"><SectionTitle title="What is not proved" note="Non-negotiable disclosure" />
+      </div><div className="panel boundary"><SectionTitle title="Additional non-claims" note="Non-negotiable disclosure" />
         <p>Current circuit inputs and outputs are public.</p>
         <p>Poseidon Witness commitment is application-layer binding and is not constrained inside the current circuit.</p>
         <p>The proof does not prove LLM correctness, Agent correctness, profitability, or market safety.</p>
@@ -572,22 +584,30 @@ export function PrivacyDisclosure() {
       return next;
     });
   };
-  return <main className="privacy-page"><header className="page-header privacy-header"><div><p className="eyebrow">PRIVACY BOUNDARY</p><h1>Privacy Boundary</h1><p>What each participant can see — and when.</p></div></header>
+  return <main className="privacy-page"><header className="page-header privacy-header"><div><p className="eyebrow">PRIVATE NEGOTIATION DISCLOSURE</p><h1>Privacy</h1><p>What remains offchain, what the trusted service receives, and what becomes public during settlement.</p></div></header>
     <section className="privacy-prototype-boundary" aria-labelledby="prototype-boundary-title">
-      <p className="eyebrow">CURRENT PROTOTYPE BOUNDARY</p>
-      <h2 id="prototype-boundary-title">Private Negotiation retains complete mandates locally and records only bounded public protocol artifacts.</h2>
-      <div className="privacy-boundary-flags"><strong>Not private matching.</strong><strong>Not Policy ZK.</strong></div>
-      <p>The Legacy Netting compatibility path still discloses principal identity, quantity and price to its coordinator. Private Negotiation uses Fixture proofs, not a real negotiation ZK circuit. Execution uses a Mock Router. No real funds.</p>
+      <p className="eyebrow">CURRENT PRODUCT BOUNDARY</p>
+      <h2 id="prototype-boundary-title">Private means controlled pre-match intent disclosure and personal allocation views.</h2>
+      <div className="privacy-boundary-flags"><strong>Onchain calldata and transfers are public.</strong><strong>Trusted verifier service.</strong></div>
+      <p>The service receives signed intent terms and proof bytes to verify and match them. The system is not fully anonymous and does not hide settlement addresses, calldata, ERC-20 transfers, receipts or events.</p>
+    </section>
+    <section className="privacy-summary" aria-label="Private settlement disclosure lifecycle">
+      <article><p className="eyebrow">INTENT CREATION</p><h2>Wallet authorization</h2><p>IntentV2 signs owner, pair and token addresses, side, integer quantity, limit, caps, nonce, policy and deadline. A signature is not an onchain transaction.</p></article>
+      <article><p className="eyebrow">PROOF SUBMISSION</p><h2>Public circuit data</h2><p>Proof bytes reach the local service. Public price inputs and Bollinger outputs are visible. The circuit does not prove intent identity or trade terms.</p></article>
+      <article><p className="eyebrow">TRUSTED VERIFIER</p><h2>Separate checks</h2><p>The service verifies EZKL, decodes the signal, checks the wallet signature and policy, then signs a batch-bound permit.</p></article>
+      <article><p className="eyebrow">BATCH MATCHING</p><h2>Personal allocation</h2><p>Integer matching occurs offchain. Users see their own complete intent and allocation plus necessary public batch status, not other users' private allocation payloads.</p></article>
+      <article><p className="eyebrow">ONCHAIN SETTLEMENT</p><h2>Public execution</h2><p>Settlement calldata, participant addresses, token transfers, transaction receipt and contract events are visible to chain observers.</p></article>
+      <article><p className="eyebrow">HISTORY</p><h2>Three data sources</h2><p>SQLite retains lifecycle audit data, sessionStorage retains the resumable batch reference, and confirmed settlement events remain public onchain.</p></article>
     </section>
     <StateView loading={state.loading} error={state.error}>{data && <>
       <section className="privacy-summary" aria-label="Privacy boundary summary">
-        <article><p className="eyebrow">PRIVATE BY DEFAULT</p><h2>Strategy</h2><p>Raw strategy rationale and full portfolio positions are not collected by the demo.</p></article>
-        <article><p className="eyebrow">SELECTIVE DISCLOSURE</p><h2>Trade Terms</h2><p>Asset, side, quantity and price are revealed when authorization, matching or execution requires them.</p></article>
-        <article><p className="eyebrow">VERIFIABLE RECEIPTS</p><h2>Evidence</h2><p>Signatures, commitments and result receipts support deterministic audit.</p></article>
+        <article><p className="eyebrow">LOCAL SERVICE ONLY</p><h2>Deployment boundary</h2><p>The Flask API has no production public authentication and must remain local or access-controlled.</p></article>
+        <article><p className="eyebrow">MINIMIZED DISPLAY</p><h2>Counterparty data</h2><p>The batch UI shares signature counts and personal allocations without proactively displaying other users' full intents.</p></article>
+        <article><p className="eyebrow">RESEARCH COMPATIBILITY</p><h2>Legacy evidence</h2><p>The matrix below describes retained legacy and research APIs and does not override the current settlement disclosures above.</p></article>
       </section>
 
       <section className="panel privacy-matrix-section" aria-labelledby="privacy-matrix-title">
-        <div className="section-title"><div><h2 id="privacy-matrix-title">Field visibility matrix</h2><span>{data.rows.length} fields · {data.roles.length} roles</span></div><span>Select a field to inspect its exact boundary.</span></div>
+        <div className="section-title"><div><h2 id="privacy-matrix-title">Research and compatibility visibility matrix</h2><span>{data.rows.length} fields · {data.roles.length} roles</span></div><span>Backend-reported legacy boundary; select a field for details.</span></div>
         <ul className="privacy-legend" aria-label="Visibility category legend">{PRIVACY_LEGEND.map((label) => {
           const kind = label.toLowerCase().replace(" ", "-");
           return <li key={label}><span className={`privacy-state privacy-state-${kind}`}>{label}</span></li>;
@@ -635,7 +655,7 @@ export function PrivacyDisclosure() {
         </dl>
       </section>}
 
-      <section className="panel privacy-implementation-facts"><SectionTitle title="Implementation facts" note="Machine-readable backend source" />
+      <section className="panel privacy-implementation-facts"><SectionTitle title="Research implementation facts" note="Machine-readable legacy backend source" />
         {Object.entries(data.implementation_boundary).map(([name, value]) => <KeyValue key={name} label={name.replaceAll("_", " ")} value={value} />)}
       </section>
     </>}</StateView>

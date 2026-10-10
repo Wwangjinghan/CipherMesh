@@ -503,6 +503,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ deterministic_seed: deterministicSeed }),
     }),
+  createPrivateNegotiationFixture: () =>
+    request<PrivateNegotiationView>("/api/negotiations/demo", {
+      method: "POST",
+      body: JSON.stringify({ deterministic_seed: 17 }),
+    }),
   privateNegotiation: (sessionId: string) =>
     request<PrivateNegotiationView>(
       `/api/negotiations/sessions/${encodeURIComponent(sessionId)}`,

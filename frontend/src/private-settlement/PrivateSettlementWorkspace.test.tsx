@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PrivateSettlementWorkspace } from "./PrivateSettlementWorkspace";
 import { formatUnitsExact, parsePriceAtoms, parseUnitsExact } from "./amounts";
@@ -19,7 +19,48 @@ const config = {
 };
 
 describe("Private Settlement DApp wallet and exact amount display", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    Object.defineProperty(window, "ethereum", { configurable: true, value: undefined });
+  });
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("gives an actionable error when no injected MetaMask provider is available", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(config), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    })));
+
+    render(<PrivateSettlementWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect MetaMask" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Install the extension, unlock it, then reconnect/i);
+  });
+
+  it("switches an injected wallet from the wrong network to the configured chain", async () => {
+    const request = vi.fn(async ({ method }: { method: string }) => {
+      if (method === "eth_accounts") return [walletAddress];
+      if (method === "eth_chainId") return "0xaa36a7";
+      if (method === "wallet_switchEthereumChain") return null;
+      if (method === "eth_call") return `0x${"0".repeat(64)}`;
+      throw new Error(`Unexpected wallet method ${method}`);
+    });
+    Object.defineProperty(window, "ethereum", {
+      configurable: true,
+      value: { request, on: vi.fn(), removeListener: vi.fn() } satisfies WalletProvider,
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(config), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    })));
+
+    render(<PrivateSettlementWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Switch to configured chain 31337" }));
+
+    expect(request).toHaveBeenCalledWith({
+      method: "wallet_switchEthereumChain",
+      params: [{ chainId: "0x7a69" }],
+    });
+    await waitFor(() => expect(screen.getByText(/CipherMesh Local Test EVM.*configured/)).toBeInTheDocument());
+  });
 
   it("connects to the configured test chain through the injected wallet provider", async () => {
     const listeners: Record<string, (...args: unknown[]) => void> = {};
@@ -42,8 +83,8 @@ describe("Private Settlement DApp wallet and exact amount display", () => {
     render(<PrivateSettlementWorkspace />);
     fireEvent.click(await screen.findByRole("button", { name: "Connect MetaMask" }));
 
-    expect(await screen.findByText(walletAddress)).toBeInTheDocument();
-    expect(screen.getByText(/31337/)).toBeInTheDocument();
+    expect((await screen.findAllByText(walletAddress)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/31337/).length).toBeGreaterThan(0);
     expect(request).toHaveBeenCalledWith({ method: "eth_requestAccounts" });
     expect(listeners.accountsChanged).toBeTypeOf("function");
     await waitFor(() => expect(screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === "tBTC balance 0")).toBeInTheDocument());

@@ -3,10 +3,10 @@
 > CipherMesh is a private negotiation and verifiable execution runtime for
 > independently authorized economic agents.
 
-CipherMesh does not coordinate agents on their behalf. It gives independently
-authorized agents a private and verifiable space to coordinate with each other.
-Authority never leaves the Principal. CipherMesh is not the coordinator. It is
-the protocol through which agents coordinate.
+CipherMesh gives independently authorized participants a private negotiation
+workspace in which they sign trading intents, submit verifiable evidence,
+review personal batch allocations and authorize an atomic onchain exchange.
+Authority remains with each participant wallet.
 
 CipherMesh explores a practical question: when a financial workflow needs
 heterogeneous research, deterministic quantitative analysis, private risk
@@ -27,6 +27,12 @@ profit claim, and does not hide the current ZK circuit's public inputs.
   outbox support crash recovery without claiming impossible global exactly-once
   delivery.
 - An isolated EZKL worker prevents a Rust/PyO3 panic from terminating the API.
+- A deterministic integer matcher prepares a multi-user batch without using
+  floating point token amounts.
+- Every participant signs both IntentV2 and the exact AllocationV2; MetaMask
+  then submits explicit ERC-20 approval and settlement transactions.
+- One non-custodial Solidity transaction settles the frozen batch atomically or
+  reverts all transfers and replay state.
 - A reviewed 48-case benchmark compares Fixed, Single, and Dynamic Multi-Agent
   designs under identical tools, fixtures, budgets, faults, Risk, and HITL.
 
@@ -34,27 +40,24 @@ profit claim, and does not hide the current ZK circuit's public inputs.
 
 ```mermaid
 flowchart TD
-    PA["Principal A"] --> AA["Agent A · private mandate"]
-    PB["Principal B"] --> AB["Agent B · private mandate"]
-    AA --> N["Private negotiation session"]
-    AB --> N
-    N --> V["Bounded offers · simulated proofs · shared digest"]
-    V --> G["Co-signed Agreement Artifact"]
-    G --> S["Settlement of agreed portion"]
-    G --> R["Residual returned to originating agent"]
-    R -->|"explicit Mock action only"| E["ExecutionJob"]
-    S --> A["Audit"]
-    E --> A
+    W["Participant wallets"] --> I["Signed private IntentV2"]
+    I --> Z["Offchain EZKL verification"]
+    Z --> C["Application intent checks"]
+    C --> M["Integer batch matching"]
+    M --> A["Personal AllocationV2 signatures"]
+    A --> P["Trusted verifier BatchPermit"]
+    P --> S["Atomic ERC-20 DvP settlement"]
+    S --> H["Receipt, events and personal history"]
 ```
 
 | Plane | Responsibility |
 | --- | --- |
-| Negotiation | Agent-to-agent session, commitments, bounded offers, co-signatures |
+| Negotiation | Wallet-signed private intents and personal allocation authorization |
 | Control | Task lifecycle, Supervisor, budgets, HITL |
 | Agent | Research, Quant, Risk, manifests, Tool Registry, Artifacts |
-| Verification | Poseidon application commitment and optional real EZKL proof |
-| Settlement | Co-signed Agreement finality and the retained Legacy CoW compatibility path |
-| Execution | Idempotent slices through Mock Router and simulated funds |
+| Verification | Real offchain EZKL verification plus distinct application intent checks |
+| Settlement | Batch-bound permits, contract invariants and atomic test-asset DvP |
+| Compatibility | Agent tasks, bilateral fixtures, Legacy Netting and Strategic Arena research |
 | Evaluation | Fair baselines, fault injection, privacy/safety gates |
 
 The only recommended Agent entry is `DynamicAgentRuntime`, exposed through
@@ -83,12 +86,13 @@ npm run dev
 Open `http://localhost:5173`. The console reads the real backend; when the API
 is unavailable it shows `Disconnected` instead of fixture success.
 
-The primary reviewed demo is `http://localhost:5173/private-negotiation`.
-Complete mandates remain agent-local; CipherMesh receives commitments, bounded
-offers, simulated proof receipts and the public terms both agents co-sign. When
-agents reach only a partial agreement, CipherMesh finalizes the agreed portion
-and returns the residual to the originating agent. `/netting` remains a clearly
-labelled Legacy compatibility demo.
+The primary product route is `http://localhost:5173/private-negotiation`.
+Prepare its local test contracts, Flask service, proof artifacts and three
+MetaMask wallets with the [Private settlement local runbook](docs/private-settlement/LOCAL_RUNBOOK.md).
+The main flow uses real EZKL worker verification, separate application checks,
+integer batch matching, personal allocation signatures, exact allowance and an
+atomic test-asset settlement. Agent tasks, bilateral fixtures, Legacy Netting
+and Strategic Arena remain under the Overview research tools disclosure.
 
 The same offline demo boundary is available through Compose:
 
@@ -199,7 +203,8 @@ by health endpoints or the frontend. Credentialed CORS rejects wildcard origins.
 
 ## Security boundary and known limitations
 
-- No real funds, wallet connection, real Router, token, or production trading.
+- No production funds or production trading. The private settlement flow uses
+  MetaMask and test-only ERC-20 assets on a local EVM or controlled testnet.
 - No claim of profitability, market-prediction accuracy, complete privacy, or
   regulatory evasion.
 - Online LLM interoperability is optional and has not completed broad acceptance.
@@ -229,6 +234,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md),
 - [Private settlement backend](docs/private-settlement/BACKEND.md)
 - [Private settlement local runbook](docs/private-settlement/LOCAL_RUNBOOK.md)
 - [Private settlement Sepolia runbook](docs/private-settlement/SEPOLIA_RUNBOOK.md)
+- [Private settlement product flow](docs/private-settlement/PRODUCT_FLOW.md)
 - [Evaluation](docs/EVALUATION.md)
 - [Interview guide](docs/INTERVIEW_GUIDE.md)
 

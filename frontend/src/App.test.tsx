@@ -214,12 +214,22 @@ describe("CipherMesh console", () => {
   it("loads backend-authoritative operational state with truthful evidence", async () => {
     render(<App />);
     expect(await screen.findByText("System overview")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Private negotiation status" })).toBeInTheDocument();
+    expect(screen.getByText("None in this browser session")).toBeInTheDocument();
+    expect(screen.getByText(/UNSAFE artifact.*offchain EZKL verification.*trusted verifier service/i)).toBeInTheDocument();
     expect(screen.getByText(/BACKEND-AUTHORITATIVE/)).toBeInTheDocument();
     expect(screen.getAllByText("READY")).toHaveLength(3);
     expect(screen.getByText("0")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Environment details"));
     expect(screen.getByText("fixture")).toBeInTheDocument();
     expect(screen.getByText("NOT_DEPLOYED")).toBeInTheDocument();
+    expect(screen.getByText("Research and compatibility tools")).toBeInTheDocument();
+    const primaryNav = document.querySelector("aside nav");
+    expect(primaryNav).not.toBeNull();
+    expect(within(primaryNav as HTMLElement).queryByRole("button", { name: /Legacy netting/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Research and compatibility tools"));
+    expect(screen.getByRole("button", { name: "Legacy netting compatibility" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Strategic arena research" })).toBeInTheDocument();
     expect(screen.queryByText(/REAL ZK|ONCHAIN VERIFIED|LIVE FUNDS/)).not.toBeInTheDocument();
   });
 
@@ -274,7 +284,10 @@ describe("CipherMesh console", () => {
     ));
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-    fireEvent.click(await screen.findByText("Create private negotiation"));
+    await screen.findByText("System overview");
+    const actions = document.querySelector(".header-actions");
+    expect(actions).not.toBeNull();
+    fireEvent.click(within(actions as HTMLElement).getByRole("button", { name: "Create private negotiation" }));
     await waitFor(() => expect(window.location.pathname).toBe("/private-negotiation"));
     expect(await screen.findByRole("heading", { name: "Private negotiation and settlement" })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/api/negotiations/demo"))).toBe(false);
@@ -882,21 +895,19 @@ describe("CipherMesh console", () => {
     expect(body.expected_version).toBe(1);
   });
 
-  it("preserves all privacy fields, roles, boundaries, and honest prototype disclosures", async () => {
+  it("preserves all privacy fields and explains the current settlement visibility boundary", async () => {
     window.history.replaceState({}, "", "/privacy");
     vi.stubGlobal("fetch", vi.fn(() => response(privacyDisclosure)));
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Privacy Boundary" })).toBeInTheDocument();
-    expect(screen.getByText("What each participant can see — and when.")).toBeInTheDocument();
-    expect(screen.getByText(/Private Negotiation retains complete mandates locally/i)).toBeInTheDocument();
-    expect(screen.getByText(/Legacy Netting compatibility path still discloses/i)).toBeInTheDocument();
-    expect(screen.getByText("Not private matching.")).toBeInTheDocument();
-    expect(screen.getByText("Not Policy ZK.")).toBeInTheDocument();
-    expect(screen.getByText(/Execution uses a Mock Router/)).toBeInTheDocument();
-    expect(screen.getByText(/No real funds/)).toBeInTheDocument();
-    expect(screen.getByText(/P0 matching is not private/)).toBeInTheDocument();
-    expect(screen.getByText(/not circuit-bound/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Privacy" })).toBeInTheDocument();
+    expect(screen.getByText(/What remains offchain, what the trusted service receives/i)).toBeInTheDocument();
+    expect(screen.getByText(/Private means controlled pre-match intent disclosure/i)).toBeInTheDocument();
+    expect(screen.getByText(/Onchain calldata and transfers are public/i)).toBeInTheDocument();
+    expect(screen.getByText(/The circuit does not prove intent identity or trade terms/i)).toBeInTheDocument();
+    expect(screen.getByText(/Integer matching occurs offchain/i)).toBeInTheDocument();
+    expect(screen.getByText(/SQLite retains lifecycle audit data/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Research and compatibility visibility matrix" })).toBeInTheDocument();
 
     const table = screen.getByRole("table");
     for (const role of privacyRoles) {
