@@ -34,7 +34,8 @@ const leaf = (type, fields, values) => keccak256(coder.encode(["bytes32", ...fie
 
 async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingPrice = 645n,
   limits = [660n, 650n, 640n], maxPays = [400_000_000_000n, 270_000_000_000n, 800_000_000n],
-  minReceives = [450_000_000n, 300_000_000n, 500_000_000_000n], batchTotalBase = 800_000_000n } = {}) {
+  minReceives = [450_000_000n, 300_000_000n, 500_000_000_000n], batchTotalBase = 800_000_000n,
+  batchTtl = 1800n } = {}) {
   const rpc = ganache.provider({ logging: { quiet: true }, wallet: { seed: "CipherMesh private settlement fixed local accounts" }, chain: { chainId: 31337, time: new Date("2026-01-01T00:00:00Z") } });
   const provider = new BrowserProvider(rpc);
   const signers = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => provider.getSigner(i)));
@@ -56,7 +57,7 @@ async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingP
   await (await quote.transfer(await buyerA.getAddress(), 10n ** 15n)).wait();
   await (await quote.transfer(await buyerB.getAddress(), 10n ** 15n)).wait();
   const now = BigInt((await provider.getBlock("latest")).timestamp);
-  const batchDeadline = now + 1800n;
+  const batchDeadline = now + batchTtl;
   const domain = { name: "CipherMeshPrivateSettlement", version: "2", chainId: 31337, verifyingContract: SETTLEMENT };
   const pairId = await settlement.pairId();
   const owners = [await buyerA.getAddress(), await buyerB.getAddress(), await seller.getAddress()];
@@ -133,7 +134,7 @@ async function fixture({ baseKind = "MockBTC", quoteKind = "MockUSDC", clearingP
 async function approveAndSettle(ctx, { overapprove = false } = {}) {
   const { buyerA, buyerB, seller, base, quote, settlement } = ctx;
   const approvals = [
-    base.connect(seller).approve(await settlement.getAddress(), 1_000_000_000n),
+    base.connect(seller).approve(await settlement.getAddress(), overapprove ? 1_000_000_000n : 800_000_000n),
     quote.connect(buyerA).approve(await settlement.getAddress(), overapprove ? 500_000_000_000n : 309_600_000_000n),
     quote.connect(buyerB).approve(await settlement.getAddress(), overapprove ? 500_000_000_000n : 206_400_000_000n),
   ];
@@ -197,6 +198,28 @@ test("three-user two-fill partial batch settles atomically and emits reconstruct
   assert.equal(fills.length, 2);
   assert.deepEqual(fills.map((event) => event.args.quantityBaseAtoms).sort((a, b) => Number(a - b)), [320_000_000n, 480_000_000n]);
   console.log(`PRIVATE_SETTLEMENT_V2_SUCCESS_GAS=${receipt.gasUsed}`);
+  await ctx.rpc.disconnect();
+});
+
+test("two-hour local acceptance batch settles with three exact allowances and no custody residue", async () => {
+  const ctx = await fixture({ batchTtl: 7200n });
+  assert.equal(await ctx.settlement.MAX_BATCH_TTL(), 7200n);
+  const before = await snapshot(ctx);
+  const tx = await approveAndSettle(ctx);
+  const receipt = await tx.wait();
+  assert.equal(receipt.status, 1);
+  const after = await snapshot(ctx);
+  assert.deepEqual(after.baseAllowances.map(String), ["0", "0", "0"]);
+  assert.deepEqual(after.quoteAllowances.map(String), ["0", "0", "0"]);
+  assert.equal(await ctx.base.balanceOf(await ctx.settlement.getAddress()), 0n);
+  assert.equal(await ctx.quote.balanceOf(await ctx.settlement.getAddress()), 0n);
+  assert.equal(after.base.reduce((sum, value) => sum + value, 0n), before.base.reduce((sum, value) => sum + value, 0n));
+  assert.equal(after.quote.reduce((sum, value) => sum + value, 0n), before.quote.reduce((sum, value) => sum + value, 0n));
+  const parsed = receipt.logs.map((log) => { try { return ctx.settlement.interface.parseLog(log); } catch { return null; } }).filter(Boolean);
+  assert.equal(parsed.filter((event) => event.name === "BatchSettled").length, 1);
+  assert.equal(parsed.filter((event) => event.name === "FillSettled").length, 2);
+  assert.equal(ctx.args[6].length, 3);
+  console.log(`PRIVATE_SETTLEMENT_V2_LOCAL_2H_SMOKE_GAS=${receipt.gasUsed}`);
   await ctx.rpc.disconnect();
 });
 

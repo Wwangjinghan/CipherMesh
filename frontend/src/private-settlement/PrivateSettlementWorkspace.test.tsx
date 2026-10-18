@@ -13,6 +13,7 @@ const config = {
   baseDecimals: 8, quoteDecimals: 6,
   pairId: `0x${"11".repeat(32)}`, intentPolicyHash: `0x${"22".repeat(32)}`,
   verifierEpoch: 1, unsafeEzklOptIn: true,
+  chainTimestamp: 2_000_000_000, intentTtlSeconds: 7200, batchTtlSeconds: 7200, permitGraceSeconds: 300,
   environment: "research-testnet", proofVerification: "offchain-ezkl",
   artifactCheckMode: "UNSAFE", contractVerifiesEzkl: false,
   verifierTrustModel: "trusted-service",

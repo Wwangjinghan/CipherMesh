@@ -17,6 +17,22 @@ intent typed data, batch preparation/status, personal allocation packages,
 allocation signature/decline, immutable settlement calldata, wallet transaction
 tracking, index synchronization and owner history.
 
+`POST /api/private-settlements/intents/typed-data` accepts intent terms without
+a deadline. Flask reads the latest configured-chain block timestamp and adds
+`PRIVATE_SETTLEMENT_INTENT_TTL_SECONDS`; client-supplied deadlines are rejected
+by the closed request schema. Batch preparation uses
+`PRIVATE_SETTLEMENT_BATCH_TTL_SECONDS`, bounded by each verified intent, and
+AllocationV2/BatchPermitV2 use the frozen batch deadline plus
+`PRIVATE_SETTLEMENT_PERMIT_GRACE_SECONDS`. The service validates these values
+with maximums of 7200, 7200 and 900 seconds respectively.
+
+Normal environment defaults remain 1800 seconds for intents, 600 seconds for a
+frozen batch and 300 seconds of permit grace. Only
+`deploy-private-settlement-local.mjs` explicitly generates 7200-second intent
+and batch settings for local manual acceptance. The V2 contract caps a batch at
+two hours and permit grace at fifteen minutes; no EIP-712 field or digest was
+changed.
+
 The frontend consumes these resources from the core
 `/private-negotiation` workspace. The older bilateral negotiation session view
 is retained under `/private-negotiation/<session-id>` for existing records, but

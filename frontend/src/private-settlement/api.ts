@@ -16,6 +16,10 @@ export type PrivateSettlementConfig = {
   artifactCheckMode: "UNSAFE" | "UNSAFE_DISABLED";
   contractVerifiesEzkl: false;
   verifierTrustModel: "trusted-service";
+  chainTimestamp: number;
+  intentTtlSeconds: number;
+  batchTtlSeconds: number;
+  permitGraceSeconds: number;
 };
 
 export type TypedData = {
@@ -69,6 +73,8 @@ export type BatchStatus = {
   batchHash: string;
   status: string;
   errorCode: string | null;
+  batchDeadline: number;
+  permitDeadline: number;
   signedCount: number;
   requiredSignatureCount: number;
   txHash: string | null;

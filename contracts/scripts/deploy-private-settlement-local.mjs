@@ -49,6 +49,8 @@ const envLines = [
   ps("PRIVATE_SETTLEMENT_QUOTE_TOKEN", await usdc.getAddress()), ps("PRIVATE_SETTLEMENT_PERMIT_PRIVATE_KEY", service.privateKey),
   ps("PRIVATE_SETTLEMENT_POLICY_HASH", policyHash), ps("PRIVATE_SETTLEMENT_INTENT_POLICY_HASH", intentPolicyHash),
   ps("PRIVATE_SETTLEMENT_POLICY_VERSION_HASH", policyVersionHash), ps("PRIVATE_SETTLEMENT_ALLOW_UNSAFE_EZKL", "1"),
+  ps("PRIVATE_SETTLEMENT_INTENT_TTL_SECONDS", "7200"), ps("PRIVATE_SETTLEMENT_BATCH_TTL_SECONDS", "7200"),
+  ps("PRIVATE_SETTLEMENT_PERMIT_GRACE_SECONDS", "300"),
   ps("PRIVATE_SETTLEMENT_OPERATOR_SUBMISSION_ENABLED", "0"), ps("PRIVATE_SETTLEMENT_IDEMPOTENCY_DB", path.join(runtime, "private-settlement.sqlite3")),
   ps("EZKL_ARTIFACT_ROOT", path.join(repository, ".runtime", "zk-artifacts")),
   ps("EZKL_ARTIFACT_MANIFEST", path.join(repository, ".runtime", "zk-artifacts", "ezkl-bb-v1", "bollinger-band-v1", "manifest.json")),

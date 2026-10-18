@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import json
+import time
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from eth_account import Account
@@ -8,7 +11,10 @@ from eth_utils import keccak
 
 from src.private_settlement_api.app import create_app
 from src.private_settlement_api.config import PrivateSettlementConfig
-from src.private_settlement_api.service import IdempotencyStore, PrivateSettlementError, decode_public_instances
+from src.private_settlement_api.service import (
+    ChainSnapshot, IdempotencyStore, PrivateSettlementError, PrivateSettlementService,
+    compute_pair_id, decode_public_instances,
+)
 
 
 def _config(tmp_path):
@@ -84,3 +90,50 @@ def test_manifest_identity_mismatch_returns_no_permit_before_worker(tmp_path):
     assert response.status_code == 503
     assert response.json["errorCode"] == "EZKL_ARTIFACT_MISMATCH"
     assert "serviceSignature" not in response.json
+
+
+def test_intent_deadline_uses_chain_time_and_rejects_client_override(tmp_path):
+    cfg = replace(_config(tmp_path), intent_ttl_seconds=7200)
+    chain_timestamp = int(time.time()) - 1800
+    pair_id = compute_pair_id(cfg.chain_id, cfg.base_token, cfg.quote_token)
+
+    class Reader:
+        def connect(self):
+            return ChainSnapshot(cfg.chain_id, chain_timestamp, pair_id, 1, Account.create().address, None)
+
+    service = PrivateSettlementService(cfg, chain_reader=Reader())
+    client = create_app(service=service).test_client()
+    payload = {
+        "owner": Account.create().address, "side": "BUY",
+        "quantityBaseAtoms": "600000000", "limitPriceQuoteAtomsPerBaseAtom": "660",
+        "maxPayAtoms": "396000000000", "minReceiveAtoms": "450000000",
+        "nonce": "12345",
+    }
+    response = client.post("/api/private-settlements/intents/typed-data", json=payload)
+    assert response.status_code == 200
+    assert int(response.json["intent"]["deadline"]) == chain_timestamp + 7200
+    assert int(response.json["typedData"]["message"]["deadline"]) == chain_timestamp + 7200
+
+    response = client.post("/api/private-settlements/intents/typed-data", json={**payload, "deadline": str(chain_timestamp + 99999)})
+    assert response.status_code == 400
+    assert response.json["errorCode"] == "REQUEST_SCHEMA_INVALID"
+
+
+def test_two_hour_ttl_requires_explicit_local_configuration(tmp_path):
+    defaults = _config(tmp_path)
+    assert defaults.intent_ttl_seconds == 1800
+    assert defaults.batch_ttl_seconds == 600
+    assert defaults.permit_grace_seconds == 300
+    local = replace(defaults, intent_ttl_seconds=7200, batch_ttl_seconds=7200)
+    assert (local.intent_ttl_seconds, local.batch_ttl_seconds, local.permit_grace_seconds) == (7200, 7200, 300)
+    with pytest.raises(ValueError, match="PRIVATE_SETTLEMENT_INTENT_TTL_INVALID"):
+        replace(defaults, intent_ttl_seconds=7201)
+    with pytest.raises(ValueError, match="PRIVATE_SETTLEMENT_BATCH_TTL_INVALID"):
+        replace(defaults, batch_ttl_seconds=7201)
+
+
+def test_local_deployment_explicitly_generates_two_hour_acceptance_ttls():
+    source = (Path(__file__).parents[1] / "contracts" / "scripts" / "deploy-private-settlement-local.mjs").read_text(encoding="utf-8")
+    assert 'ps("PRIVATE_SETTLEMENT_INTENT_TTL_SECONDS", "7200")' in source
+    assert 'ps("PRIVATE_SETTLEMENT_BATCH_TTL_SECONDS", "7200")' in source
+    assert 'ps("PRIVATE_SETTLEMENT_PERMIT_GRACE_SECONDS", "300")' in source

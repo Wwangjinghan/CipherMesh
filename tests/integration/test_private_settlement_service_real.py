@@ -86,7 +86,8 @@ def real_batch(tmp_path_factory):
             service_private_key=service_key, policy_hash="0x" + keccak(text="CIPHERMESH_PRIVATE_SETTLEMENT_SERVICE_BUNDLE_V1").hex(),
             intent_policy_hash="0x" + keccak(text="CIPHERMESH_PRIVATE_SETTLEMENT_INTENT_POLICY_V1").hex(),
             policy_version_hash="0x" + keccak(text="CIPHERMESH_PRIVATE_SETTLEMENT_SIGNAL_DIRECTION_V1").hex(),
-            allow_unsafe_ezkl=os.getenv("PRIVATE_SETTLEMENT_ALLOW_UNSAFE_EZKL") == "1", batch_ttl_seconds=600,
+            allow_unsafe_ezkl=os.getenv("PRIVATE_SETTLEMENT_ALLOW_UNSAFE_EZKL") == "1",
+            intent_ttl_seconds=7200, batch_ttl_seconds=7200,
             operator_private_key=operator_key, operator_submission_enabled=True,
         )
         client = EzklWorkerClient(artifact_root=cfg.artifact_root, timeout_seconds=180)
@@ -116,7 +117,7 @@ def real_batch(tmp_path_factory):
                 "pairId": "0x" + pair_id, "baseToken": base_address, "quoteToken": quote_address,
                 "side": side, "quantityBaseAtoms": quantity, "limitPriceQuoteAtomsPerBaseAtom": limit,
                 "maxPayAtoms": max_pay, "minReceiveAtoms": min_receive, "nonce": nonce,
-                "deadline": now + 1800, "policyHash": cfg.intent_policy_hash,
+                "deadline": now + 7200, "policyHash": cfg.intent_policy_hash,
             }
             signature = Account.sign_message(_typed_message("IntentV2", row, chain_id, settlement.address), wallet.key).signature.hex()
             intents.append({"intent": row, "signature": "0x" + signature, "proofHex": proofs[i]})
@@ -138,6 +139,8 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
     config_response = client.get("/api/private-settlements/config")
     assert config_response.status_code == 200
     assert config_response.json["chainId"] == real_batch["w3"].eth.chain_id
+    assert config_response.json["intentTtlSeconds"] == 7200
+    assert config_response.json["batchTtlSeconds"] == 7200
     assert config_response.json["pairId"].lower() == real_batch["intents"][0]["intent"]["pairId"].lower()
     sample_intent = real_batch["intents"][0]["intent"]
     typed_response = client.post("/api/private-settlements/intents/typed-data", json={
@@ -145,7 +148,7 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
         "quantityBaseAtoms": str(sample_intent["quantityBaseAtoms"]),
         "limitPriceQuoteAtomsPerBaseAtom": str(sample_intent["limitPriceQuoteAtomsPerBaseAtom"]),
         "maxPayAtoms": str(sample_intent["maxPayAtoms"]), "minReceiveAtoms": str(sample_intent["minReceiveAtoms"]),
-        "nonce": "123456789", "deadline": str(sample_intent["deadline"]),
+        "nonce": "123456789",
     })
     assert typed_response.status_code == 200
     typed_data = typed_response.json["typedData"]
@@ -162,6 +165,12 @@ def test_real_three_user_proofs_prepare_permit_and_exact_idempotent_retry(real_b
     assert len(result["proofEvidence"]) == 3 and len(result["intentChecks"]) == 3
     assert len(result["fills"]) == 2 and result["batch"]["totalBaseAtoms"] == 800_000_000
     assert result["status"] == "AWAITING_USER_ALLOCATION_SIGNATURES"
+    # The batch is capped by the signed intents. Real worker verification can
+    # consume a few chain seconds before permit issuance, but the configured
+    # window remains two hours rather than the old ten-minute batch TTL.
+    assert result["batch"]["deadline"] - result["batchPermit"]["issuedAt"] >= 7100
+    assert result["batchPermit"]["deadline"] == result["batch"]["deadline"] + 300
+    assert all(row["deadline"] == result["batch"]["deadline"] + 300 for row in result["allocations"])
     assert result["proofClaim"].endswith("not circuit constraints.")
     assert all(not allocation.get("signature") for allocation in result["allocations"])
     digest_abi = real_batch["contract"].functions.hashPermit((

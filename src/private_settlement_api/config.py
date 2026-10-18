@@ -24,6 +24,7 @@ class PrivateSettlementConfig:
     allow_unsafe_ezkl: bool
     worker_python: str | None = None
     worker_timeout_seconds: float = 180.0
+    intent_ttl_seconds: int = 1800
     batch_ttl_seconds: int = 600
     permit_grace_seconds: int = 300
     max_proof_bytes: int = 2_000_000
@@ -54,7 +55,9 @@ class PrivateSettlementConfig:
                 raise ValueError(f"{field.upper()}_INVALID")
         if not self.rpc_url or not self.service_private_key:
             raise ValueError("PRIVATE_SETTLEMENT_SIGNER_OR_RPC_MISSING")
-        if not 1 <= self.batch_ttl_seconds <= 3600:
+        if not 1 <= self.intent_ttl_seconds <= 7200:
+            raise ValueError("PRIVATE_SETTLEMENT_INTENT_TTL_INVALID")
+        if not 1 <= self.batch_ttl_seconds <= 7200:
             raise ValueError("PRIVATE_SETTLEMENT_BATCH_TTL_INVALID")
         if not 0 <= self.permit_grace_seconds <= 900:
             raise ValueError("PRIVATE_SETTLEMENT_PERMIT_GRACE_INVALID")
@@ -90,6 +93,9 @@ class PrivateSettlementConfig:
             allow_unsafe_ezkl=os.getenv("PRIVATE_SETTLEMENT_ALLOW_UNSAFE_EZKL", "").strip() == "1",
             worker_python=os.getenv("EZKL_WORKER_PYTHON"),
             worker_timeout_seconds=float(os.getenv("EZKL_WORKER_TIMEOUT_SECONDS", "180")),
+            intent_ttl_seconds=int(os.getenv("PRIVATE_SETTLEMENT_INTENT_TTL_SECONDS", "1800")),
+            batch_ttl_seconds=int(os.getenv("PRIVATE_SETTLEMENT_BATCH_TTL_SECONDS", "600")),
+            permit_grace_seconds=int(os.getenv("PRIVATE_SETTLEMENT_PERMIT_GRACE_SECONDS", "300")),
             operator_private_key=os.getenv("PRIVATE_SETTLEMENT_OPERATOR_PRIVATE_KEY") or None,
             operator_submission_enabled=os.getenv("PRIVATE_SETTLEMENT_OPERATOR_SUBMISSION_ENABLED", "").strip() == "1",
             operator_gas_limit=int(os.getenv("PRIVATE_SETTLEMENT_OPERATOR_GAS_LIMIT", "8000000")),

@@ -11,7 +11,7 @@ from eth_account.messages import encode_typed_data
 from eth_utils import keccak
 
 from src.private_settlement_api.config import PrivateSettlementConfig
-from src.private_settlement_api.lifecycle import BatchLifecycle, DECLINE_TYPES
+from src.private_settlement_api.lifecycle import BatchLifecycle, DECLINE_TYPES, expiry_error_code
 from src.private_settlement_api.service import IdempotencyStore, PrivateSettlementError
 from src.private_settlement.eip712 import DOMAIN_NAME, DOMAIN_VERSION
 
@@ -133,7 +133,13 @@ def test_submit_rejects_expired_permit_before_operator_broadcast(tmp_path, monke
         batchStatus=lambda _batch_id: SimpleNamespace(call=lambda: 0)
     ))
     monkeypatch.setattr(lc, "contract", lambda: (fake_w3, fake_contract))
-    with pytest.raises(PrivateSettlementError, match="BATCH_OR_PERMIT_EXPIRED"):
+    with pytest.raises(PrivateSettlementError, match="BATCH_PERMIT_EXPIRED"):
         lc.submit(batch_id)
     assert lc._get(batch_id)["status"] == "EXPIRED"
     assert lc._get(batch_id)["tx_hash"] is None
+
+
+def test_batch_and_permit_expiry_are_distinguishable():
+    assert expiry_error_code(201, 200, 500) == "BATCH_EXPIRED"
+    assert expiry_error_code(201, 500, 200) == "BATCH_PERMIT_EXPIRED"
+    assert expiry_error_code(199, 200, 200) is None

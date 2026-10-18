@@ -79,6 +79,10 @@ def create_app(config: PrivateSettlementConfig | None = None, service: PrivateSe
             "baseToken": service.config.base_token, "quoteToken": service.config.quote_token,
             "baseDecimals": 8, "quoteDecimals": 6, "pairId": chain.pair_id,
             "intentPolicyHash": service.config.intent_policy_hash,
+            "chainTimestamp": chain.block_timestamp,
+            "intentTtlSeconds": service.config.intent_ttl_seconds,
+            "batchTtlSeconds": service.config.batch_ttl_seconds,
+            "permitGraceSeconds": service.config.permit_grace_seconds,
             "verifierEpoch": chain.verifier_epoch, "unsafeEzklOptIn": service.config.allow_unsafe_ezkl,
             "environment": "research-testnet",
             "proofVerification": "offchain-ezkl",
@@ -91,7 +95,7 @@ def create_app(config: PrivateSettlementConfig | None = None, service: PrivateSe
     def intent_typed_data():
         payload = request.get_json(silent=True)
         fields = {"owner", "side", "quantityBaseAtoms", "limitPriceQuoteAtomsPerBaseAtom",
-                  "maxPayAtoms", "minReceiveAtoms", "nonce", "deadline"}
+                  "maxPayAtoms", "minReceiveAtoms", "nonce"}
         if not request.is_json or not isinstance(payload, dict) or set(payload) != fields:
             return jsonify({"errorCode": "REQUEST_SCHEMA_INVALID", "stage": "intent_typed_data", "retryable": False}), 400
         if not Web3.is_address(payload["owner"]):
@@ -118,11 +122,9 @@ def create_app(config: PrivateSettlementConfig | None = None, service: PrivateSe
         maximum = uint_string("maxPayAtoms")
         minimum = uint_string("minReceiveAtoms")
         nonce = uint_string("nonce")
-        deadline = uint_string("deadline")
         if quantity == 0 or price == 0 or maximum == 0 or minimum == 0:
             raise PrivateSettlementError("INTENT_TERMS_INVALID", "intent_typed_data", 400)
-        if deadline <= timestamp or deadline > timestamp + 3600:
-            raise PrivateSettlementError("INTENT_EXPIRED_OR_DEADLINE_INVALID", "intent_typed_data", 422)
+        deadline = timestamp + service.config.intent_ttl_seconds
         owner = Web3.to_checksum_address(payload["owner"])
         intent = {
             "intentId": derive_intent_id(owner, expected_pair, nonce), "owner": owner,

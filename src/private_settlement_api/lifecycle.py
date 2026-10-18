@@ -29,6 +29,15 @@ TRANSITIONS = {
     "FAILED_ONCHAIN": {"SUBMITTED", "EXPIRED"},
 }
 DECLINE_TYPES = [{"name": "batchHash", "type": "bytes32"}, {"name": "owner", "type": "address"}, {"name": "deadline", "type": "uint256"}]
+
+
+def expiry_error_code(timestamp: int, batch_deadline: int, permit_deadline: int) -> str | None:
+    """Identify the expired signed object without collapsing distinct causes."""
+    if timestamp >= batch_deadline:
+        return "BATCH_EXPIRED"
+    if timestamp >= permit_deadline:
+        return "BATCH_PERMIT_EXPIRED"
+    return None
 SECP256K1_HALF_N = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0
 
 
@@ -423,8 +432,9 @@ class BatchLifecycle:
         w3, contract = self.contract()
         if status in ("AWAITING_USER_SIGNATURES", "READY_TO_SUBMIT"):
             timestamp = int(w3.eth.get_block("latest")["timestamp"])
-            if timestamp >= row["deadline"] or timestamp >= row["permit_deadline"]:
-                self._transition(batch_id, "EXPIRED", error_code="BATCH_OR_PERMIT_EXPIRED")
+            expiry_code = expiry_error_code(timestamp, row["deadline"], row["permit_deadline"])
+            if expiry_code:
+                self._transition(batch_id, "EXPIRED", error_code=expiry_code)
                 return
             if int(contract.functions.batchStatus(batch_id).call()) != 0:
                 # The public status slot alone is not an auditable receipt. Require its event.
@@ -493,6 +503,7 @@ class BatchLifecycle:
         return {
             "batchId": row["batch_id"], "batchHash": row["batch_hash"],
             "status": row["status"], "errorCode": row["error_code"],
+            "batchDeadline": row["deadline"], "permitDeadline": row["permit_deadline"],
             "signedCount": sum(bool(a["signature"]) for a in signatures),
             "requiredSignatureCount": len(signatures), "txHash": row["tx_hash"],
             "receiptStatus": row["receipt_status"], "blockNumber": row["block_number"],
@@ -541,9 +552,10 @@ class BatchLifecycle:
         if row["status"] not in ("READY_TO_SUBMIT", "SUBMITTED", "MINED", "CONFIRMED", "FAILED_ONCHAIN"):
             raise PrivateSettlementError("BATCH_NOT_SUBMITTABLE", "calldata", 409)
         record = json.loads(row["record_json"])
-        if row["status"] == "FAILED_ONCHAIN" and self.chain_timestamp() >= min(record["batch"]["deadline"], record["batchPermit"]["deadline"]):
-            self._transition(batch_id, "EXPIRED", error_code="BATCH_OR_PERMIT_EXPIRED")
-            raise PrivateSettlementError("BATCH_OR_PERMIT_EXPIRED", "calldata", 409)
+        expiry_code = expiry_error_code(self.chain_timestamp(), record["batch"]["deadline"], record["batchPermit"]["deadline"])
+        if row["status"] == "FAILED_ONCHAIN" and expiry_code:
+            self._transition(batch_id, "EXPIRED", error_code=expiry_code)
+            raise PrivateSettlementError(expiry_code, "calldata", 409)
         args = self._contract_values(record)
         _, contract = self.contract()
         data = contract.functions.settleBatch(*args)._encode_transaction_data()
@@ -570,9 +582,10 @@ class BatchLifecycle:
 
         if row["status"] == "FAILED_ONCHAIN":
             record = json.loads(row["record_json"])
-            if self.chain_timestamp() >= min(record["batch"]["deadline"], record["batchPermit"]["deadline"]):
-                self._transition(batch_id, "EXPIRED", error_code="BATCH_OR_PERMIT_EXPIRED")
-                raise PrivateSettlementError("BATCH_OR_PERMIT_EXPIRED", "wallet_submission", 409)
+            expiry_code = expiry_error_code(self.chain_timestamp(), record["batch"]["deadline"], record["batchPermit"]["deadline"])
+            if expiry_code:
+                self._transition(batch_id, "EXPIRED", error_code=expiry_code)
+                raise PrivateSettlementError(expiry_code, "wallet_submission", 409)
 
         w3, contract = self.contract()
         try:
@@ -626,9 +639,11 @@ class BatchLifecycle:
         if int(contract.functions.batchStatus(batch_id).call()) != 0:
             raise PrivateSettlementError("BATCH_ALREADY_SETTLED_ONCHAIN", "submit", 409)
         record = json.loads(row["record_json"])
-        if int(w3.eth.get_block("latest")["timestamp"]) >= record["batch"]["deadline"] or int(w3.eth.get_block("latest")["timestamp"]) >= record["batchPermit"]["deadline"]:
-            self._transition(batch_id, "EXPIRED", error_code="BATCH_OR_PERMIT_EXPIRED")
-            raise PrivateSettlementError("BATCH_OR_PERMIT_EXPIRED", "submit", 409)
+        timestamp = int(w3.eth.get_block("latest")["timestamp"])
+        expiry_code = expiry_error_code(timestamp, record["batch"]["deadline"], record["batchPermit"]["deadline"])
+        if expiry_code:
+            self._transition(batch_id, "EXPIRED", error_code=expiry_code)
+            raise PrivateSettlementError(expiry_code, "submit", 409)
         for item in record["intents"]:
             intent = item["intent"]
             if contract.functions.usedIntentNonce(intent["owner"], intent["nonce"]).call():

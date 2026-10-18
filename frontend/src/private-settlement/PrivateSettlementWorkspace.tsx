@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { privateSettlementApi, type BatchStatus, type PrivateSettlementConfig, type UserAllocationPackage } from "./api";
 import { parsePriceAtoms, parseUnitsExact } from "./amounts";
-import { approveExact, requireWallet, tokenAllowance, tokenBalance, waitReceipt } from "./wallet";
+import { approvalConfirmationProblem, approveExact, requireWallet, tokenAllowance, tokenBalance, waitReceipt } from "./wallet";
 import { AllocationReview } from "./components/AllocationReview";
 import { BatchPreparationStatus } from "./components/BatchPreparationStatus";
 import { IntentComposer } from "./components/IntentComposer";
@@ -26,6 +26,37 @@ function randomNonce(): string {
 
 function atoms(value: string | number | bigint): bigint { return BigInt(value); }
 
+type WalletTransaction = {
+  hash: string;
+  kind: "approval" | "settlement";
+  account: string;
+  chainId: bigint;
+  settlementContract: string;
+  to: string;
+  receipt: "pending" | "success" | "reverted" | "invalid";
+};
+
+export function walletTransactionForContext(
+  transaction: WalletTransaction | null,
+  account: string,
+  chainId: number | undefined,
+  settlementContract: string | undefined,
+): WalletTransaction | null {
+  if (!transaction || !account || chainId === undefined || !settlementContract) return null;
+  return transaction.account.toLowerCase() === account.toLowerCase()
+    && transaction.chainId === BigInt(chainId)
+    && transaction.settlementContract.toLowerCase() === settlementContract.toLowerCase()
+    ? transaction : null;
+}
+
+export function hasSuccessfulSettlementToIndex(
+  batchStatus: BatchStatus | null,
+  transaction: WalletTransaction | null,
+): boolean {
+  return batchStatus?.receiptStatus === 1
+    || Boolean(transaction?.kind === "settlement" && transaction.receipt === "success");
+}
+
 function userError(error: unknown): string {
   if (error && typeof error === "object" && "code" in error && (error as { code: unknown }).code === 4001) return "You rejected the MetaMask request. No signature or transaction was submitted.";
   const detail = error instanceof Error ? error.message : "";
@@ -34,6 +65,8 @@ function userError(error: unknown): string {
   if (/Failed to fetch|NetworkError|BACKEND_ERROR/i.test(detail)) return "The local Flask service is unavailable. Start it, confirm the Vite proxy, then retry without changing the signed payload.";
   if (/PROOF|DECODE|ARTIFACT/i.test(detail)) return `Proof verification failed (${detail}). Upload a genuine proof generated for the configured artifact and matching order direction.`;
   if (/SIGNAL.*SIDE|SIDE.*SIGNAL/i.test(detail)) return "The verified signal does not satisfy the signed order direction policy. Create a new intent with matching evidence.";
+  if (/BATCH_PERMIT_EXPIRED/i.test(detail)) return "The verifier permit expired. Existing token approvals remain onchain, but the permit and frozen allocation signatures cannot be reused. Start a fresh proposal.";
+  if (/BATCH_EXPIRED/i.test(detail)) return "The frozen batch expired. Existing token approvals remain onchain, but the intent, allocation and permit cannot be reused. Start a fresh proposal.";
   if (/INTENT.*EXPIRED|DEADLINE/i.test(detail)) return "The intent or authorization expired. Create and sign a fresh intent; the old signed payload cannot be extended.";
   if (/NONCE.*CANCEL|NONCE.*USED|REPLAY/i.test(detail)) return "This nonce is cancelled or already used. Create a fresh intent or allocation with a new nonce.";
   if (/RPC|CHAIN_CONFIG|PAIR_CONFIG/i.test(detail)) return `The configured chain or RPC is unavailable (${detail}). Check the local EVM/Flask configuration and selected MetaMask network.`;
@@ -70,6 +103,7 @@ export function PrivateSettlementWorkspace() {
   const [requestKey, setRequestKey] = useState("");
   const [requestState, setRequestState] = useState("");
   const [txHash, setTxHash] = useState("");
+  const [lastWalletTransaction, setLastWalletTransaction] = useState<WalletTransaction | null>(null);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -82,16 +116,18 @@ export function PrivateSettlementWorkspace() {
     sells: drafts.filter((draft) => draft.side === "SELL").length,
   }), [drafts]);
 
-  const refreshFunds = useCallback(async () => {
-    if (!config || !account || !networkMatches) { setWalletAmounts(null); return; }
+  const refreshFunds = useCallback(async (): Promise<WalletAmounts | null> => {
+    if (!config || !account || !networkMatches) { setWalletAmounts(null); return null; }
     try {
       const [base, quote, baseAllowance, quoteAllowance] = await Promise.all([
         tokenBalance(config.baseToken, account), tokenBalance(config.quoteToken, account),
         tokenAllowance(config.baseToken, account, config.settlementContract),
         tokenAllowance(config.quoteToken, account, config.settlementContract),
       ]);
-      setWalletAmounts({ base, quote, baseAllowance, quoteAllowance });
-    } catch (cause) { setError(userError(cause)); }
+      const next = { base, quote, baseAllowance, quoteAllowance };
+      setWalletAmounts(next);
+      return next;
+    } catch (cause) { setError(userError(cause)); return null; }
   }, [config, account, networkMatches]);
 
   useEffect(() => {
@@ -123,14 +159,15 @@ export function PrivateSettlementWorkspace() {
       const next = Array.isArray(accounts) && typeof accounts[0] === "string" ? accounts[0] : "";
       if (lastAccount.current && next.toLowerCase() !== lastAccount.current.toLowerCase()) {
         // The server owns completed signatures. Drop only this page's stale signing prompt and wallet data.
-        setOwnAllocation(null); setWalletAmounts(null); setHistory([]); setMessage("Wallet changed. The prior wallet's local signing prompt was cleared.");
+        setOwnAllocation(null); setWalletAmounts(null); setHistory([]); setLastWalletTransaction(null);
+        setMessage("Wallet changed. The prior wallet's local signing prompt and transaction display were cleared.");
       }
       lastAccount.current = next;
       setAccount(next);
     };
     const chainChanged = (...args: unknown[]) => {
       const next = args[0];
-      if (typeof next === "string") { setChainId(BigInt(next)); setOwnAllocation(null); setWalletAmounts(null); }
+      if (typeof next === "string") { setChainId(BigInt(next)); setOwnAllocation(null); setWalletAmounts(null); setLastWalletTransaction(null); }
     };
     provider.on?.("accountsChanged", accountChanged);
     provider.on?.("chainChanged", chainChanged);
@@ -172,6 +209,8 @@ export function PrivateSettlementWorkspace() {
 
   useEffect(() => { void refreshFunds(); }, [refreshFunds]);
 
+  useEffect(() => { setLastWalletTransaction(null); }, [config?.chainId, config?.settlementContract]);
+
   const connectWallet = async () => {
     setError("");
     try {
@@ -179,7 +218,7 @@ export function PrivateSettlementWorkspace() {
       const chain = await requireWallet().request({ method: "eth_chainId" });
       if (Array.isArray(result) && typeof result[0] === "string") {
         if (lastAccount.current && lastAccount.current.toLowerCase() !== result[0].toLowerCase()) {
-          setOwnAllocation(null); setWalletAmounts(null); setHistory([]);
+          setOwnAllocation(null); setWalletAmounts(null); setHistory([]); setLastWalletTransaction(null);
         }
         setAccount(result[0]); lastAccount.current = result[0];
       }
@@ -231,11 +270,10 @@ export function PrivateSettlementWorkspace() {
       const priceAtoms = parsePriceAtoms(limitPrice, config.quoteDecimals, config.baseDecimals);
       const payAtoms = parseUnitsExact(maxPay, side === "BUY" ? config.quoteDecimals : config.baseDecimals);
       const receiveAtoms = parseUnitsExact(minReceive, side === "BUY" ? config.baseDecimals : config.quoteDecimals);
-      const deadline = Math.floor(Date.now() / 1000) + 1800;
       const packageData = await privateSettlementApi.intentTypedData({
         owner: account, side, quantityBaseAtoms: quantityAtoms.toString(),
         limitPriceQuoteAtomsPerBaseAtom: priceAtoms.toString(), maxPayAtoms: payAtoms.toString(),
-        minReceiveAtoms: receiveAtoms.toString(), nonce: randomNonce(), deadline: String(deadline),
+        minReceiveAtoms: receiveAtoms.toString(), nonce: randomNonce(),
       });
       const signature = await signTypedData(account, packageData.typedData);
       setDrafts((old) => [...old, { intent: packageData.intent, signature, proofHex, side }]);
@@ -278,6 +316,10 @@ export function PrivateSettlementWorkspace() {
 
   const refreshHistory = async () => {
     if (!account) return;
+    if (!hasSuccessfulSettlementToIndex(batchStatus, lastWalletTransaction)) {
+      setMessage("No successful settlement transaction to index.");
+      return;
+    }
     try { setHistory((await privateSettlementApi.history(account)).events); await refreshBatch(); }
     catch (cause) { setError(userError(cause)); }
   };
@@ -297,10 +339,34 @@ export function PrivateSettlementWorkspace() {
     setBusy("approve"); setError(""); setMessage("");
     try {
       const hash = await approveExact(payToken, config.settlementContract, account, amount);
-      setTxHash(hash); setMessage(`MetaMask submitted token approval ${shortValue(hash)}. Waiting for the token receipt.`);
+      const transaction: WalletTransaction = {
+        hash, kind: "approval", account, chainId: BigInt(config.chainId),
+        settlementContract: config.settlementContract, to: payToken, receipt: "pending",
+      };
+      setLastWalletTransaction(transaction);
+      setMessage(`MetaMask submitted token approval ${shortValue(hash)}. Waiting for the token receipt.`);
       const receipt = await waitReceipt(hash);
-      if (receipt.status !== 1n) throw new Error("Token approval reverted. No settlement was attempted.");
-      await refreshFunds(); setMessage("Token allowance confirmed. This approved token use only; it did not sign your allocation or settle the batch.");
+      const chain = await requireWallet().request({ method: "eth_chainId" });
+      const refreshed = await refreshFunds();
+      const refreshedAllowance = ownAllocation.privateAllocation.side === "BUY" ? refreshed?.quoteAllowance : refreshed?.baseAllowance;
+      const confirmationProblem = approvalConfirmationProblem(
+        receipt, payToken, account,
+        typeof chain === "string" ? BigInt(chain) : -1n,
+        BigInt(config.chainId), refreshedAllowance ?? -1n, payAtoms,
+      );
+      if (confirmationProblem) {
+        if (confirmationProblem === "TOKEN_APPROVAL_REVERTED") {
+          setLastWalletTransaction({ ...transaction, receipt: "reverted" });
+          throw new Error("Token approval receipt status is 0 (reverted). No allowance was confirmed and no settlement was attempted.");
+        }
+        setLastWalletTransaction({ ...transaction, receipt: "invalid" });
+        if (confirmationProblem === "TOKEN_APPROVAL_WRONG_CHAIN") throw new Error("Token approval receipt was found, but MetaMask is now on a different chain. Reconnect the configured chain and re-read allowance.");
+        if (confirmationProblem === "TOKEN_APPROVAL_WRONG_TOKEN") throw new Error("Token approval receipt targets a different ERC-20 contract. The required allowance is not confirmed.");
+        if (confirmationProblem === "TOKEN_APPROVAL_WRONG_ACCOUNT") throw new Error("Token approval receipt belongs to a different wallet account. The current participant allowance is not confirmed.");
+        throw new Error("Token approval receipt succeeded, but the onchain allowance is still below the required amount. Check the token, account and settlement contract before retrying.");
+      }
+      setLastWalletTransaction({ ...transaction, receipt: "success" });
+      setMessage("Token allowance confirmed after a successful receipt and a fresh onchain allowance read. This did not sign the allocation or settle the batch.");
     } catch (cause) { setError(userError(cause)); }
     finally { setBusy(""); }
   };
@@ -320,7 +386,12 @@ export function PrivateSettlementWorkspace() {
         from: account, to: transaction.to, value: transaction.value, data: transaction.data,
       }] });
       if (typeof hash !== "string") throw new Error("MetaMask did not return a settlement transaction hash.");
-      setTxHash(hash); setMessage(`Settlement transaction ${shortValue(hash)} submitted. Waiting for its receipt; this is not yet confirmation.`);
+      const localTransaction: WalletTransaction = {
+        hash, kind: "settlement", account, chainId: BigInt(config.chainId),
+        settlementContract: config.settlementContract, to: transaction.to, receipt: "pending",
+      };
+      setTxHash(hash); setLastWalletTransaction(localTransaction);
+      setMessage(`Settlement transaction ${shortValue(hash)} submitted. Waiting for its receipt; this is not yet confirmation.`);
       let tracked = false;
       for (let attempt = 0; attempt < 8; attempt += 1) {
         try {
@@ -335,9 +406,11 @@ export function PrivateSettlementWorkspace() {
       if (!tracked) throw new Error("The settlement transaction is not visible to the configured RPC yet. Keep its hash and retry status tracking.");
       const receipt = await waitReceipt(hash);
       if (receipt.status !== 1n) {
+        setLastWalletTransaction({ ...localTransaction, receipt: "reverted" });
         await refreshBatch();
         throw new Error("Settlement transaction reverted. The frozen batch remains unchanged; review the error, allowance and expiry before retrying.");
       }
+      setLastWalletTransaction({ ...localTransaction, receipt: "success" });
       await privateSettlementApi.sync();
       const finalState = await privateSettlementApi.status(batchId); setBatchStatus(finalState);
       const matchingEvent = finalState.events.some((event) => event.event === "BatchSettled" && event.txHash.toLowerCase() === hash.toLowerCase());
@@ -371,7 +444,7 @@ export function PrivateSettlementWorkspace() {
   const startNewBatch = () => {
     if (!batchStatus || !["CONFIRMED", "EXPIRED", "CANCELLED"].includes(batchStatus.status)) return;
     setBatchId(""); setBatchHash(""); setBatchStatus(null); setOwnAllocation(null); setDrafts([]);
-    setRequestKey(""); setRequestState(""); setTxHash(""); sessionStorage.removeItem("ciphermesh-private-settlement-v2-batch");
+    setRequestKey(""); setRequestState(""); setTxHash(""); setLastWalletTransaction(null); sessionStorage.removeItem("ciphermesh-private-settlement-v2-batch");
     setMessage("Started a new proposal. Add fresh signed intents and proof files; the prior chain history remains queryable.");
   };
 
@@ -382,6 +455,9 @@ export function PrivateSettlementWorkspace() {
   const currentDraft = drafts.find((draft) => draft.intent.owner.toLowerCase() === account.toLowerCase());
   const participantRole = ownAllocation?.privateAllocation.side ?? currentDraft?.side ?? "Not assigned";
   const participantMatch = ownAllocation ? "Verified batch participant" : currentDraft ? "Signed intent staged" : "Not yet registered";
+  const visibleWalletTransaction = walletTransactionForContext(
+    lastWalletTransaction, account, config?.chainId, config?.settlementContract,
+  );
 
   return <main className="private-settlement-page">
     <header className="page-header"><div><p className="eyebrow">Private Batch Settlement · Atomic DvP</p><h1>Private negotiation and settlement</h1><p>Participants sign private trading intents. A trusted verifier service checks EZKL evidence and application policies, eligible intents are matched in a batch, each participant approves the exact personal allocation, and the final token exchange settles atomically onchain.</p></div><span className="private-settlement-pill">TEST ASSETS</span></header>
@@ -396,8 +472,8 @@ export function PrivateSettlementWorkspace() {
 
     {batchId && <>
       <AllocationReview batchId={batchId} batchHash={batchHash} batchStatus={batchStatus} allocation={ownAllocation} account={account} config={config} busy={busy} networkMatches={networkMatches} ownDebit={ownDebit} ownCredit={ownCredit} payDecimals={payDecimals ?? 6} receiveDecimals={actualReceiveDecimals} receiveToken={actualReceiveToken} onSign={() => void signAllocation()} onDecline={() => void cancelOffchain()} />
-      {ownAllocation && <TokenAllowance side={ownAllocation.privateAllocation.side} ownDebit={ownDebit} payDecimals={payDecimals ?? 6} balance={currentBalance} allowance={currentAllowance} amountsLoaded={Boolean(walletAmounts)} allocationSigned={Boolean(ownAllocation.signature)} networkMatches={networkMatches} fundingReady={fundingReady} busy={busy} onApprove={() => void approveTokens()} />}
-      <SettlementSubmission localDemo={localDemo} configuredChainId={config?.chainId} networkMatches={networkMatches} fundingReady={fundingReady} batchStatus={batchStatus} txHash={txHash} busy={busy} onSettle={() => void settle()} onRefresh={() => void refreshBatch()} onHistory={() => void refreshHistory()} onStartNew={startNewBatch} />
+      {ownAllocation && <TokenAllowance side={ownAllocation.privateAllocation.side} ownDebit={ownDebit} payDecimals={payDecimals ?? 6} balance={currentBalance} allowance={currentAllowance} amountsLoaded={Boolean(walletAmounts)} allocationSigned={Boolean(ownAllocation.signature)} networkMatches={networkMatches} fundingReady={fundingReady} approvalConfirmed={Boolean(visibleWalletTransaction?.kind === "approval" && visibleWalletTransaction.receipt === "success" && fundingReady)} busy={busy} onApprove={() => void approveTokens()} />}
+      <SettlementSubmission localDemo={localDemo} configuredChainId={config?.chainId} account={account} networkMatches={networkMatches} fundingReady={fundingReady} participant={Boolean(ownAllocation)} batchId={batchId} batchHash={batchHash} batchStatus={batchStatus} walletTransaction={visibleWalletTransaction} busy={busy} onSettle={() => void settle()} onRefresh={() => void refreshBatch()} onHistory={() => void refreshHistory()} onStartNew={startNewBatch} />
       <ReceiptAndHistory batchId={batchId} batchHash={batchHash} batchStatus={batchStatus} history={history} />
     </>}
 

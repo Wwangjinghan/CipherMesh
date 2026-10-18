@@ -18,7 +18,7 @@ contract CipherMeshBatchSettlementV2 is EIP712, ReentrancyGuard, Ownable {
     uint256 public constant MAX_INTENTS = 8;
     uint256 public constant MAX_FILLS = 16;
     uint256 public constant MIN_INTENTS = 3;
-    uint256 public constant MAX_BATCH_TTL = 1 hours;
+    uint256 public constant MAX_BATCH_TTL = 2 hours;
     uint256 public constant MAX_PERMIT_GRACE = 15 minutes;
     bytes32 public constant PAIR_TYPEHASH = keccak256("CIPHERMESH_PRIVATE_SETTLEMENT_PAIR_V2");
     bytes32 public constant INTENT_ID_TYPEHASH = keccak256("IntentIdV2(address owner,bytes32 pairId,uint256 nonce)");
