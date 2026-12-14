@@ -29,7 +29,7 @@ const seal = (hash) => {
   }).join("")
   return `<svg class="engrave" viewBox="-205 -205 410 410" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".85">${layer}</svg>`
 }
-const mark = `<svg viewBox="0 0 42 36" width="27" fill="currentColor" aria-hidden="true"><path d="M0 18 11 1H33L29.5 6.4H14L6.5 18 14 29.6H29.5L33 35H11Z"/><path d="M10.6 18 16 9.6H40.5L37 15H19L17.1 18 19 21H37L40.5 26.4H16Z"/></svg>`
+const mark = `<svg viewBox="2 4 120 120" width="27" fill="currentColor" aria-hidden="true"><use href="#interlace"/></svg>`
 const icon = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 10l4 4 8-9"/></svg>`
 export function deskReader({ root, t, samples, source, prior = {}, remember = () => {} }) {
   let { index = 0, file = null, test = "", issue = "" } = prior

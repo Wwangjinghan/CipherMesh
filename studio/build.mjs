@@ -37,6 +37,10 @@ execFileSync(
   ["dist/check.mjs", "--extract", "showcase/CipherMesh-receipt.json", "build/desk.json"],
   { stdio: "inherit" },
 )
+const logo = fs.readFileSync("mark.svg", "utf8").trim()
+const inlineMark = logo
+  .replace("<svg ", '<svg class="mark" aria-hidden="true" ')
+  .replace('fill="#163bc8"', 'fill="currentColor"')
 for (const reader of [false, true]) {
   const { outputFiles, metafile } = await build({
     ...base,
@@ -68,6 +72,8 @@ for (const reader of [false, true]) {
       .replace("Clearing Studio — CipherMesh", "CipherMesh · Desk verifier")
   }
   const html = shell
+    .replace("ICON_SVG", Buffer.from(logo).toString("base64"))
+    .replace("<!--MARK-->", inlineMark)
     .replace(
       "/*CSS*/",
       () =>
