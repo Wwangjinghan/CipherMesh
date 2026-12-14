@@ -1,35 +1,57 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CipherMesh · Pilot brief</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#e9eff7;color:#101d32;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1000px;margin:auto;background:white;padding:4% 6%;min-height:100vh}
-header,.actions,section{display:flex;align-items:center;gap:13px;flex-wrap:wrap}header{justify-content:space-between;font-weight:750;font-size:24px;letter-spacing:-1px;color:#0c203e}
-h1{font-size:clamp(32px,4.8vw,55px);letter-spacing:-.05em;line-height:1.18;margin:30px 0 15px}h2{font-size:20px;margin:22px 0 5px}p{margin:0 0 14px}a,button{color:#214ead;text-decoration:none;font-weight:650}button,.actions a{padding:9px 16px;font-size:14px;border:1px solid #cbd5e0;background:white;border-radius:3px;cursor:pointer}.actions a:first-child{background:#2352c2;border-color:transparent;color:white}
-section{color:#cfdbf4;background:#0c192e;border-radius:2px;padding:24px 26px;margin:24px 0 16px;gap:24px}section div{flex:1;min-width:130px;font-size:14px}section b{display:block;color:#95b5ff;line-height:1.15;font-size:clamp(24px,4vw,41px);letter-spacing:-1px;margin-bottom:6px}small,footer{color:#4a607c;font-size:13px}footer{border-top:1px solid #d9e2eb;padding-top:16px;margin-top:28px}html[lang=en] [lang=zh-CN],html[lang=zh-CN] [lang=en]{display:none}
-@media print{button,.actions{display:none}main{padding:0}h1{font-size:34px}section{background:white;color:#233;border:1px solid #345}section b{color:#2352c2}body{font-size:14px;line-height:1.45}}
+*{box-sizing:border-box}body{margin:0;background:#e9eff7;color:#101d32;font:16px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:1060px;margin:auto;background:white;padding:32px clamp(22px,5vw,68px) 42px;min-height:100vh}
+header,header strong,.actions,footer{display:flex;gap:16px;align-items:center;flex-wrap:wrap}header,footer{justify-content:space-between}header{padding-bottom:20px;border-bottom:1px solid #cdd7e6}header strong{font-size:24px;gap:10px;letter-spacing:-1.1px}header svg{width:32px;fill:#1c50c1}
+a,button{color:#1b4cab;text-underline-offset:5px;font-weight:600}button,.actions a{font-family:inherit;font-size:15px;line-height:1.5;text-decoration:none;padding:9px 16px;border:1px solid #cad6e8;border-radius:4px;background:white;cursor:pointer}a:hover,button:hover{color:#13377b}.actions a:first-child{background:#1c50c1;color:#fff;border-color:transparent}.actions{gap:10px}
+h1{font:600 clamp(32px,4.15vw,53px)/1.15 "Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:-.05em;margin:35px 0 15px}h1 em{color:#214982;font:normal 1.02em Georgia,SimSun,serif;letter-spacing:-.03em}h2{font-size:21px;line-height:1.35;letter-spacing:-.025em;margin:0 0 9px}p{color:#3e5269;margin:0 0 14px}.lede{max-width:750px;font-size:18px;margin-bottom:22px}
+section{margin-top:35px;border-block:1px solid #cdd7e6}article{display:grid;grid-template-columns:165px minmax(0,1fr);gap:27px;padding:23px 0}article+article{border-top:1px solid #dce3eb}article p{margin:0 0 10px}article b{color:#184aae;font-size:33px;letter-spacing:-.045em;font-weight:550;line-height:1.1}article small{display:block;color:#5a718c;margin-top:7px}article a{font-size:14px;margin-right:16px;display:inline-block}code{font:13px Consolas,monospace;color:#4a607c}
+.pilot{padding-top:25px;display:grid;grid-template-columns:1fr 1fr;gap:35px;font-size:15px}.pilot h2{font-size:18px}footer{font-size:13px;border-top:1px solid #dbe3f0;margin-top:12px;padding-top:15px;color:#536b83}
+html[lang=en] [lang=zh-CN],html[lang=zh-CN] [lang=en]{display:none}
+@media(max-width:650px){article,.pilot{grid-template-columns:1fr;gap:10px}article small{display:inline;margin-left:12px}.lede{font-size:16px}article b{font-size:24px}.actions a{font-size:14px}main{padding-top:21px}article a{line-height:2.2}}
+@page{size:A4;margin:13mm}
+@media print{body{font-size:11pt;line-height:1.45}main{padding:0;min-height:0}h1{font-size:28pt;margin-top:20px}button,.actions,article a{display:none}article{padding-block:15px}section{margin-top:20px}.pilot{font-size:10.5pt;gap:18px}.lede{font-size:12pt}}
 </style></head>
-<body><main><header>CipherMesh<button onclick="document.documentElement.lang=document.documentElement.lang==='en'?'zh-CN':'en'"><span lang="zh-CN">English</span><span lang="en">中文</span></button></header>
+<body><main>
+<header><strong><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M0 18 11 1H33L29.5 6.4H14L6.5 18 14 29.6H29.5L33 35H11Z"/><path d="M10.6 18 16 9.6H40.5L37 15H19L17.1 18 19 21H37L40.5 26.4H16Z"/></svg>CipherMesh</strong>
+<button onclick="document.documentElement.lang=document.documentElement.lang==='en'?'zh-CN':'en'"><span lang="zh-CN">English</span><span lang="en">中文</span></button></header>
 <div lang="zh-CN">
-<h1>六方同时交割。<br>最后一笔失败，前九笔怎么办？</h1>
-<p>当交易代理替多家机构谈好价格，运营团队仍要回答三个问题。每一方到底授权了多少？如果途中失败，哪些资产已经转走？另一方能否独立核对？CipherMesh 把这些答案放进一份可复验的交割凭证。</p>
-<div class="actions"><a href="CipherMesh.html">打开交割工作台 ↗</a><a href="CipherMesh-demo.mp4">观看 32 秒实录</a><a href="CipherMesh-receipt.json" download>获取同批次凭证</a></div>
-<section><div><b>6</b>模拟交易方</div><div><b>1,548,000</b>成交对价 · tUSDC</div><div><b>9 → 0</b>末笔失败后保留的转账</div></section>
-<small>录制批次 0x59d2fd20…5068d6 · 本地测试资产，金额仅用于演示。</small>
-<h2>让投资人现场出题</h2><p>改一笔订单，让各方对最终分配签名。把一方扣款增加百万分之一 tUSDC，合约会拒绝这份分配。再让最后一笔转账少授权一聪，逐笔回放整批撤销。补足授权后交割成功，再次提交同批订单，合约会拒绝重复交割。</p>
-<h2>从场外交易平台的运营流程切入</h2><p>我们希望与两家需要核对多方分配的场外交易平台合作。先用四周回放脱敏历史批次，比较人工核对耗时、返工次数和异常检出率。由合作方工程师独立复验，再讨论付费集成与持续服务。</p>
-<h2>验证边界</h2><p>凭证不含私有额度和随机盐，可见订单、地址和金额。额度由各方自报。演示在一台设备上使用临时密钥、本地开发参数和受信许可签发者，尚未验证真实机构身份或公链交割。</p>
+<h1>六方交易，<br><em>谁批准了最后一笔？</em></h1>
+<p class="lede">当交易代理达成初步意向，运营团队还要处理额度变化、逐方授权和交割失败。CipherMesh 让每一方签署自己的确切收付，也让核验人只看需要核对的那一份。</p>
+<div class="actions"><a href="CipherMesh-challenge.mp4">观看 32 秒推演</a><a href="CipherMesh.html#lab">现场调整额度</a><a href="CipherMesh.html">打开工作台</a></div>
+<section>
+<article><div><b>24 tBTC</b><small>推演后的成交量</small></div>
+<div><h2>把 A 的上限调至原成交额的 75%</h2><p>100 种委托量中有 64 种符合条件。把 A 的委托从 12 改为 7.68 tBTC，其他两家买方承接差额，整批仍成交 24 tBTC。再试 50%，看看成交量怎样变化。采纳方案后，各方都要重新签署。</p>
+<a href="CipherMesh-case.json" download>推演完整回执</a><a href="CipherMesh.html#verify">在新虚拟机中复验</a><code>0xf15467d3…d8b5b8</code></div></article>
+<article><div><b>4,088 B</b><small>A 的单方凭证</small></div>
+<div><h2>只核对 A 的签名和额度证明</h2><p>独立核验器内置同一笔推演的 A 方凭证。把副本的金额增加 0.000001 tUSDC，观察分配签名如何失效。再还原原件，换一项证据摘要重试。单方凭证不能证明整批交割已完成。</p>
+<a href="CipherMesh-Verify.html">打开单方核验器</a><a href="CipherMesh-case.desk.json" download>取出 A 的凭证</a></div></article>
+<article><div><b>9 → 0</b><small>失败后保留的转账</small></div>
+<div><h2>换一批交易，最后一笔少授权一聪</h2><p>前九次转账在合约内部先后执行。第十笔失败后，前九笔也全部撤销。补足授权后原子交割成功，相同批次再次提交会被拒绝。</p>
+<a href="CipherMesh-demo.mp4">观看回滚实录</a><a href="CipherMesh-receipt.json" download>回滚完整回执</a><code>0x59d2fd20…5068d6</code></div></article>
+</section>
+<div class="pilot"><div><h2>希望和谁试点</h2><p>我们希望与两家场外交易平台开展四周试点，用脱敏数据模拟历史批次。对比现有流程和工作台的核对耗时、返工次数及异常检出率，邀请合作方工程师独立复验，再讨论付费集成。</p></div><div><h2>验证边界</h2><p>单机模拟、临时密钥、测试资产和开发证明参数。额度由各方自报，本机可见。完整回执公开订单和签名，两种凭证都省略私有额度、盐与私钥。许可依赖受信签发方，演示不涉及真实身份核验或公链交割。</p></div></div>
 </div>
 <div lang="en">
-<h1>Six desks. Ten transfers.<br>What if the last one fails?</h1>
-<p>After agents negotiate a trade, operations teams still need to know what each desk approved, which transfers survived a failure and whether another party can verify the result. CipherMesh gives them a settlement receipt they can rerun.</p>
-<div class="actions"><a href="CipherMesh.html?lang=en">Open the studio ↗</a><a href="CipherMesh-demo.mp4">Watch the 32s run</a><a href="CipherMesh-receipt.json" download>Get the receipt</a></div>
-<section><div><b>6</b>Simulated desks</div><div><b>1,548,000</b>Test notional · tUSDC</div><div><b>9 → 0</b>Transfers kept after failure</div></section>
-<small>Recorded batch 0x59d2fd20…5068d6 · Synthetic amounts in a local EVM.</small>
-<h2>Try to break the batch</h2><p>Edit an order, then sign each allocation. Raise one debit by a millionth of a tUSDC. The contract rejects it. Withhold one satoshi of the final allowance and watch every earlier transfer unwind. Restore approval, settle, then try to charge the same batch again.</p>
-<h2>Our first pilot</h2><p>We are looking for two OTC platforms that reconcile multi-party allocations. In a four-week pilot, we propose replaying redacted batches alongside existing operations. Measure review time, rework and detection of planted discrepancies. Have a partner engineer verify the receipts before discussing paid integration and service fees.</p>
-<h2>What this establishes</h2><p>The exported receipt omits the self-declared limits and salts. Orders, addresses and amounts remain visible. All roles use temporary keys on one device with a trusted test signer and development parameters. Real identity and public-chain settlement remain outside this demonstration.</p>
+<h1>Six desks. One batch.<br><em>Who approved the last transfer?</em></h1>
+<p class="lede">After agents agree on a trade, operations teams still have to handle changing limits, collect approvals and reconcile failures. Each CipherMesh desk signs its exact payment. A reviewer can check just one desk.</p>
+<div class="actions"><a href="CipherMesh-challenge.mp4">Watch the 32s scenario</a><a href="CipherMesh.html?lang=en#lab">Change a limit</a><a href="CipherMesh.html?lang=en">Open the studio</a></div>
+<section>
+<article><div><b>24 tBTC</b><small>Volume retained</small></div>
+<div><h2>Cap A at 75% of its original payment</h2><p>64 of 100 candidate sizes pass. Reduce A’s order from 12 to 7.68 tBTC and the other two buyers absorb the difference. All 24 tBTC still clear. Try 50% next. Each desk must sign the revised allocation.</p>
+<a href="CipherMesh-case.json" download>Scenario receipt</a><a href="CipherMesh.html?lang=en#verify">Replay in a fresh VM</a><code>0xf15467d3…d8b5b8</code></div></article>
+<article><div><b>4,088 B</b><small>Desk A’s proof</small></div>
+<div><h2>Verify one authorization and its limit proof</h2><p>The standalone reader includes A’s proof from the scenario. Add one micro-tUSDC to a copy to invalidate the approval. Restore the original, then replace a peer digest. A single approval does not establish execution.</p>
+<a href="CipherMesh-Verify.html?lang=en">Open the reader</a><a href="CipherMesh-case.desk.json" download>Save A’s proof</a></div></article>
+<article><div><b>9 → 0</b><small>Transfers retained</small></div>
+<div><h2>In a separate batch, withhold one satoshi</h2><p>Nine transfers run inside the contract. The tenth fails, reversing all nine. Restore the exact allowance and settle once. A duplicate submission is rejected.</p>
+<a href="CipherMesh-demo.mp4">Watch the rollback</a><a href="CipherMesh-receipt.json" download>Rollback receipt</a><code>0x59d2fd20…5068d6</code></div></article>
+</section>
+<div class="pilot"><div><h2>Proposed pilot</h2><p>We’re looking for two OTC platforms for a four-week study. Replay redacted batches, compare reconciliation time, rework and detection of planted discrepancies, and invite independent engineering review before discussing a paid integration.</p></div><div><h2>Scope</h2><p>One device, temporary keys, test assets, development proof parameters and a trusted permit signer. Local operators see self-declared limits. Both formats omit caps, salts and private keys. The full receipt shows all orders. Identity and public settlement remain outside this pilot.</p></div></div>
 </div>
-<footer>Clearing Studio　/　<a href="https://github.com/Wwangjinghan/CipherMesh/tree/product/investor-preview/studio">Source &amp; verification guide ↗</a></footer>
+<footer><span>Clearing Studio　/　Local EVM · 31337</span><a href="https://github.com/Wwangjinghan/CipherMesh/tree/product/investor-preview/studio">Source &amp; verification guide</a></footer>
 </main></body></html>

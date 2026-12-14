@@ -1,6 +1,12 @@
 import filmReceipt from "./showcase/CipherMesh-receipt.json"
 import { prepare, audit, validate, preview } from "./round.mjs"
 import { drawBook } from "./chart.mjs"
+import { scenario, showScenario } from "./scenario.mjs"
+import { approvePlan, template, parseOrders } from "./planner.mjs"
+import { deskReader, downloadFile } from "./desk-ui.mjs"
+import examples from "./build/samples.json"
+const screens = ["studio", "verify", "scenarioPane", "proofPane"]
+const routes = ["studio", "verify", "lab", "deskProof"]
 const $ = (id) => document.getElementById(id)
 const paths = {
   play: "M6 4 20 12 6 20Z",
@@ -56,7 +62,7 @@ const presets = [
 ]
 let view = 0,
   en = new URLSearchParams(location.search).get("lang") === "en",
-  screen = location.hash === "#verify" ? 1 : 0,
+  screen = Math.max(0, routes.indexOf(location.hash.slice(1))),
   preset = 0,
   book,
   quote,
@@ -107,6 +113,11 @@ const getStep = (k) => round?.snapshots.find((s) => s.mode === k)
 const signedAll = () => round && signed.length === book.length
 const blocked = () => quote.rows.findIndex((r, i) => r.quote > book[i].ceiling)
 let session
+let labSession,
+  plan,
+  verifiedRound,
+  deskState = {},
+  releasePanel
 const sleepAuto = async (ms) => {
   if (auto) await tick(ms)
 }
@@ -125,7 +136,7 @@ function loadPreset(i) {
   }))
   reset()
 }
-function reset() {
+function reset(next) {
   closeTrace()
   tab = 0
   round = null
@@ -135,7 +146,13 @@ function reset() {
   pending = ""
   auto = false
   error = ""
-  session = preview(book)
+  labSession = plan = null
+  deskState = {}
+  verifiedRound = null
+  auditOk = false
+  uploaded = null
+  auditText = ""
+  session = next ?? preview(book)
   quote = session.result
   render()
 }
@@ -144,20 +161,56 @@ function header() {
   $("lang").textContent = t("EN", "中")
   set(
     "nav",
-    [t("交割工作台", "Clearing Studio"), t("凭证复验", "Verify receipt")]
-      .map((s, i) => action("view:" + i, s, screen === i ? "active" : "", busy))
+    [
+      [0, t("交割工作台", "Clearing Studio")],
+      [2, t("风控推演", "Scenarios")],
+      [3, t("单方凭证", "Desk proof")],
+      [1, t("整批复验", "Verify receipt")],
+    ]
+      .map(([i, s]) => action("view:" + i, s, screen === i ? "active" : "", busy))
       .join(""),
   )
-  $("studio").hidden = !!screen
-  $("verify").hidden = !screen
+  screens.forEach((name, i) => {
+    $(name).hidden = screen !== i
+  })
+  if (location.protocol === "https:" || location.protocol === "http:") {
+    const url = new URL(location.href)
+    url.searchParams.set("lang", en ? "en" : "zh")
+    url.hash = screen ? routes[screen] : ""
+    if (url.href !== location.href) history.replaceState(null, "", url)
+  }
+  $("nav").querySelector(".active").setAttribute("aria-current", "page")
   set(
     "footer",
     `<span>${t("本地测试资产 · 单设备模拟多方 · 私有额度使用开发参数证明 · 无真实资金转移", "Test assets · One device simulates all desks · Development proof parameters · No real funds")}</span>${action("help", t("工作台说明", "About this sandbox"), "")}`,
   )
 }
 function render() {
+  releasePanel?.()
+  releasePanel = null
   header()
-  if (screen) return renderAudit()
+  if (screen === 1) return renderAudit()
+  if (screen === 2) return renderPlan()
+  if (screen === 3) {
+    const current = deskState.fromAudit ? verifiedRound : getStep("settle") ? round : null
+    const samples = current ? current.result.rows.map((_, i) => current.disclose(i)) : examples.samples
+    const source = current
+      ? deskState.fromAudit
+        ? t("复验批次", "Verified receipt")
+        : t("本轮交割", "Current batch")
+      : examples.filmed
+        ? t("回滚实录", "Rollback demo")
+        : t("示例凭证", "Sample proof")
+    releasePanel = deskReader({
+      root: $("proofPane"),
+      t,
+      samples,
+      source,
+      prior: deskState,
+      remember: (data) => (deskState = { ...data, fromAudit: deskState.fromAudit }),
+    })
+    return
+  }
   set("title", "tBTC <span>/</span> tUSDC")
   set("demo", t("模拟交割", "Sandbox"))
   set(
@@ -245,7 +298,9 @@ function rail() {
           tag(fault) + " 的成交额超过私有额度。请调整数量或额度。",
           tag(fault) + " exceeds its private budget. Adjust size or budget.",
         )
-    ctas = action("edit", t("调整订单", "Adjust orders"), "primary")
+    ctas =
+      action("edit", t("调整订单", "Adjust orders"), "btn") +
+      (fault >= 0 ? action("view:2", t("寻找可行方案", "Find feasible size"), "primary") : "")
   } else if (settled) {
     type = "success"
     desc = ran
@@ -263,7 +318,9 @@ function rail() {
         ran ? t("独立复验", "Verify independently") : t("测试重复提交", "Test replay"),
         "btn",
         busy,
-      ) + action("export", icon("save") + t("导出凭证", "Export receipt"), "primary", busy)
+      ) +
+      action("export", icon("save") + t("导出整批", "Export batch"), "primary", busy) +
+      action("view:3", t("只出示一方的凭证", "Share one desk only"), "btn singleLink", busy)
   } else if (signedAll()) {
     desc = t(
       "所有授权已收齐。可以直接交割，或先让最后一笔转账失败，验证整批回滚。",
@@ -493,8 +550,106 @@ function renderTable() {
     )
 }
 function modal(title, body) {
-  set("dialog", '<div class="between"><h2>' + title + "</h2>" + action("close", "×", "icon") + "</div>" + body)
+  set(
+    "dialog",
+    '<div class="between"><h2>' + title + "</h2>" + action("close", "×", "icon") + "</div>" + body,
+  )
   if (!$("dialog").open) $("dialog").showModal()
+}
+function renderPlan() {
+  // A signed batch is immutable. Fork the book into fresh identities before
+  // previewing a replacement. Unsigned drafts can reuse their tie-break IDs.
+  if (!labSession) labSession = round || error ? preview(book) : session
+  const rows = labSession.result.rows
+  const choose = (index) => {
+    plan = scenario(rows, book, index)
+    render()
+  }
+  if (!plan) {
+    let index = rows.findIndex((r, i) => r.quote > book[i].ceiling)
+    if (index < 0)
+      index = Math.max(
+        0,
+        rows.findIndex((r) => r.fill > 0),
+      )
+    plan = scenario(rows, book, index)
+  }
+  releasePanel = showScenario({
+    state: plan,
+    book,
+    t,
+    select: choose,
+    started: !!round,
+    commit: (cap) => {
+      try {
+        const approved = approvePlan(book, rows, plan.index, cap)
+        const next = preview(approved.book, labSession.wallets)
+        const expected = approved.result
+        if (
+          next.result.price !== expected.price ||
+          next.result.volume !== expected.volume ||
+          next.result.rows.some(
+            (r, i) => r.fill !== expected.rows[i].fill || r.quote > approved.book[i].ceiling,
+          ) ||
+          JSON.stringify(next.result.legs) !== JSON.stringify(expected.legs)
+        )
+          throw Error("STALE")
+        book = approved.book
+        preset = 5
+        screen = 0
+        reset(next)
+        window.scrollTo(0, 0)
+        toast(t("已采用试算方案。请重新核对并授权。", "Plan applied. Review and authorize the new draft."))
+      } catch {
+        toast(t("方案复算不一致，未更改订单。请重新试算。", "Recheck failed. The book is unchanged."))
+      }
+    },
+  })
+}
+function importOrders() {
+  modal(
+    t("导入脱敏订单", "Import a redacted book"),
+    '<p class="intro">' +
+      t(
+        "只接受本地测试数据。请勿包含姓名、账户或真实交易记录。导入后先预览，确认重新撮合才会替换当前批次。",
+        "Use synthetic test data only. Omit names and accounts. Review the import before replacing this batch.",
+      ) +
+      "</p><pre>" +
+      template +
+      '</pre><p class="note">' +
+      t(
+        "CSV 需保留表头，买方 2–4 家，卖方 1–4 家。数量最多 8 位小数，限价为 100 的整数倍，额度为正整数。",
+        "Keep the header. Use 2–4 buyers and 1–4 sellers, 8 decimals at most, 100-unit price ticks and whole-number caps.",
+      ) +
+      '</p><input id="csvInput" type="file" hidden accept=".csv,text/csv"><div class="error" id="csvProblem" role="status"></div><div class="actions">' +
+      action("template", t("下载示例", "Sample CSV")) +
+      '<button class="primary" id="csvPick">' +
+      t("选择 CSV", "Choose CSV") +
+      "</button></div>",
+  )
+  const input = $("csvInput")
+  $("csvPick").onclick = () => input.click()
+  input.onchange = async () => {
+    const file = input.files[0]
+    if (!file) return
+    try {
+      if (file.size > 4096) throw Error("FILE")
+      const orders = parseOrders(await file.text())
+      if (!$("dialog").open || !input.isConnected) return
+      draft = orders.map((o) => [o.side, o.qty / 1e8, o.limit * 100, o.ceiling / 1e6])
+      edit(false)
+    } catch (e) {
+      if (!$("dialog").open || !input.isConnected) return
+      const row = e.message.match(/^ROW (\d+)$/)
+      $("csvProblem").textContent = row
+        ? t("第 " + row[1] + " 行格式或数值有误。", "Invalid row " + row[1] + ".")
+        : t(
+            "请检查表头、订单数量及买卖方向。文件应在 4 KiB 以内。",
+            "Check the header, row count and sides. File limit 4 KiB.",
+          )
+      input.value = ""
+    }
+  }
 }
 function inspect(o) {
   $("raw").textContent = JSON.stringify(o, null, 2)
@@ -576,6 +731,7 @@ function edit(init = true) {
       '<div class="line">' +
       action("add:0", t("＋ 买方", "＋ Buyer"), "btn", buys === 4) +
       action("add:1", t("＋ 卖方", "＋ Seller"), "btn", sells === 4) +
+      action("csv", t("导入 CSV", "Import CSV"), "btn") +
       "</div>" +
       '<div class="error" id="validation"></div><div class="note">' +
       t(
@@ -708,7 +864,10 @@ function progress(type, count, index) {
   if (type === "verified") checked.push(index)
   pending =
     type === "vm"
-      ? t("正在本地部署测试代币、验证器和结算合约…", "Deploying the tokens, verifier and settlement contract…")
+      ? t(
+          "正在本地部署测试代币、验证器和结算合约…",
+          "Deploying the tokens, verifier and settlement contract…",
+        )
       : t(
           "正在验证 " + tag(index) + " 的私有额度 · " + (count + 1) + " / " + book.length,
           "Checking desk " + tag(index) + " · " + (count + 1) + " / " + book.length,
@@ -783,10 +942,8 @@ function renderAudit() {
       ) +
       '</p><div class="drop" id="drop"><input id="file" hidden type="file" accept=".json">' +
       action("open", icon("file") + t("选择凭证", "Open receipt"), "primary", busy) +
-      (finished
-        ? action("verify", t("复验当前批次", "Use current batch"), "btn", busy)
-        : "") +
-      action("sample", t("使用实录凭证", "Use filmed receipt"), "btn", busy) +
+      (finished ? action("verify", t("复验当前批次", "Use current batch"), "btn", busy) : "") +
+      (examples.filmed ? action("sample", t("使用实录凭证", "Use filmed receipt"), "btn", busy) : "") +
       "</div>" +
       (auditText ? msg(auditText, busy ? "" : auditOk ? "success" : "bad") : "") +
       (auditOk && !busy
@@ -796,7 +953,11 @@ function renderAudit() {
             [t("签名总数", "Signatures"), uploaded.signatures.length],
             [t("重算交易", "Transactions"), uploaded.receipts.length],
             [t("合约调用", "Batch calls"), uploaded.steps.map((k) => steps()[k]).join(" · ")],
-          ]) + action("tamper", t("把回执金额改 1 单位再验证", "Change one receipt unit and recheck"), "btn")
+          ]) +
+          '<div class="line auditControls">' +
+          action("extract", t("提取单方凭证", "Extract desk proof"), "primary") +
+          action("tamper", t("把回执金额改 1 单位再验证", "Change one receipt unit and recheck"), "btn") +
+          "</div>"
         : "") +
       '<p class="intro">' +
       t(
@@ -817,7 +978,7 @@ async function readFile(file) {
   try {
     if (file.size > 1e6) throw Error("size")
     const packet = JSON.parse(await file.text())
-    if (screen && !busy) await verify(packet)
+    if (screen === 1 && !busy) await verify(packet)
   } catch {
     auditOk = false
     auditText = t("无法读取，请选择小于 1 MB 的 JSON。", "Choose a JSON receipt under 1 MB.")
@@ -827,11 +988,13 @@ async function readFile(file) {
 async function verify(packet) {
   busy = true
   uploaded = null
+  verifiedRound = null
+  deskState = {}
   auditOk = false
   auditText = t("正在重建虚拟机…", "Rebuilding the VM…")
   render()
   try {
-    await audit(packet, (s, i) => {
+    verifiedRound = await audit(packet, (s, i) => {
       if (s === "verified") {
         auditText = t("已验算证明 ", "Verified proofs ") + (i + 1) + " / " + packet.book.length
         renderAudit()
@@ -895,10 +1058,23 @@ async function handle(key) {
     return
   }
   if (k === "view") {
+    $("toast").textContent = ""
+    if (i === 3 && screen !== 3) deskState = {}
+    if (i === 2 && screen !== 2) labSession = plan = null
     screen = i
     render()
+    window.scrollTo(0, 0)
     return
   }
+  if (k === "extract" && verifiedRound && auditOk) {
+    deskState = { fromAudit: true }
+    screen = 3
+    render()
+    window.scrollTo(0, 0)
+    return
+  }
+  if (k === "csv") return importOrders()
+  if (k === "template") return downloadFile("CipherMesh-Orders.csv", template, "text/csv")
   if (k === "reset") {
     reset()
     return
@@ -925,6 +1101,7 @@ async function handle(key) {
     validate(updated)
     book = updated
     preset = 5
+    screen = 0
     $("dialog").close()
     reset()
     return
@@ -1118,3 +1295,5 @@ function showTrace(mode, guided = false) {
   })
 }
 loadPreset(0)
+if (screen)
+  window.addEventListener("load", () => requestAnimationFrame(() => window.scrollTo(0, 0)), { once: true })

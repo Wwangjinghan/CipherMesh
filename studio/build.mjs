@@ -1,5 +1,7 @@
 import { build } from "esbuild"
 import fs from "node:fs"
+import { keccak256 } from "ethers"
+import { execFileSync } from "node:child_process"
 const base = {
   bundle: true,
   loader: { ".wasm": "binary", ".zkey": "binary" },
@@ -7,6 +9,20 @@ const base = {
   legalComments: "inline",
 }
 fs.mkdirSync("dist", { recursive: true })
+const { abi } = JSON.parse(fs.readFileSync("build/CipherMeshBatchSettlementV2.json"))
+const types = ["BatchV2", "IntentV2", "ProofEvidenceV2", "UserAllocationApprovalV2"]
+const schema = Object.fromEntries(
+  abi
+    .find((f) => f.name === "settleBatch")
+    .inputs.filter((i) => i.components)
+    .map((i) => [
+      i.internalType.split(".").pop().replace("[]", ""),
+      i.components.map(({ name, type }) => ({ name, type })),
+    ])
+    .filter(([k]) => types.includes(k)),
+)
+const keyId = keccak256(JSON.parse(fs.readFileSync("build/Verifier.json")).bytecode)
+fs.writeFileSync("build/desk-spec.json", JSON.stringify({ schema, keyId }))
 await build({
   ...base,
   entryPoints: ["check.mjs"],
@@ -15,19 +31,46 @@ await build({
   packages: "external",
   outfile: "dist/check.mjs",
 })
-if (fs.existsSync("app.mjs")) {
+execFileSync(
+  process.execPath,
+  ["dist/check.mjs", "--extract", "showcase/CipherMesh-receipt.json", "build/desk.json"],
+  { stdio: "inherit" },
+)
+for (const reader of [false, true]) {
   const { outputFiles, metafile } = await build({
     ...base,
-    entryPoints: ["app.mjs"],
+    entryPoints: [reader ? "reader.mjs" : "app.mjs"],
     platform: "browser",
     minify: true,
     metafile: true,
     define: { global: "globalThis" },
     write: false,
   })
-  const html = fs
-    .readFileSync("index.html", "utf8")
-    .replace("/*CSS*/", () => fs.readFileSync("style.css", "utf8"))
+  if (
+    reader &&
+    Object.keys(metafile.inputs).some((f) =>
+      /\.zkey$|\.wasm$|^build\/(?:samples|Verifier)\.json|^showcase\/|^(?:vm|round)\.mjs$/.test(f),
+    )
+  )
+    throw Error("Unexpected material in read-only bundle")
+  let shell = fs.readFileSync("index.html", "utf8")
+  if (reader) {
+    shell = shell
+      .replace(
+        /<nav id="nav">[\s\S]*?<button class="icon" id="lang"/,
+        '<div class="env" id="local"></div><button class="icon" id="lang"',
+      )
+      .replace(
+        /<button class="icon" id="help"[\s\S]*?<script>/,
+        '</div></header><main class="wrap"><section id="deskProof"></section><footer id="note"></footer></main><script>',
+      )
+      .replace("Clearing Studio — CipherMesh", "CipherMesh · Desk verifier")
+  }
+  const html = shell
+    .replace(
+      "/*CSS*/",
+      () => fs.readFileSync("style.css", "utf8") + fs.readFileSync("workspaces.css", "utf8"),
+    )
     .replace("/*JS*/", () => outputFiles[0].text)
   const packages = new Set([
     "@fontsource-variable/inter",
@@ -65,7 +108,7 @@ if (fs.existsSync("app.mjs")) {
     }
   }
   fs.writeFileSync(
-    "dist/CipherMesh.html",
+    reader ? "dist/CipherMesh-Verify.html" : "dist/CipherMesh.html",
     html
       .replace(
         "INTERFONT",

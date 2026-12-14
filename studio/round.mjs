@@ -33,7 +33,15 @@ const hash = (types, items) => keccak256(AbiCoder.defaultAbiCoder().encode(types
 const root = (leaves) => hash(["bytes32[]"], [leaves])
 const struct = (name, data) => Typed.hashStruct(name, { [name]: schema[name] }, data)
 const intentTag = id("IntentIdV2(address owner,bytes32 pairId,uint256 nonce)")
-const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y)
+// The trusted reconstruction is always the left operand. Ignore object key
+// ordering only. Reject extra fields, reordered arrays and changed types.
+function eq(x, y) {
+  if (x === y) return true
+  if (!x || !y || typeof x !== "object" || typeof y !== "object" || Array.isArray(x) !== Array.isArray(y))
+    return false
+  const fields = Object.keys(x)
+  return fields.length === Object.keys(y).length && fields.every((k) => Object.hasOwn(y, k) && eq(x[k], y[k]))
+}
 const range = (x, min, max) => Number.isSafeInteger(x) && x >= min && x <= max
 const fresh = () => new Wallet(hexlify(randomBytes(32)))
 const pause = () => new Promise((r) => setTimeout(r, 0))
@@ -58,9 +66,10 @@ function orderRows(book, desks, pairId) {
   }))
 }
 
-export function preview(book) {
+export function preview(book, existing = null) {
   validate(book)
-  const wallets = Array.from({ length: book.length + 2 }, fresh)
+  const wallets = existing ?? Array.from({ length: book.length + 2 }, fresh)
+  check(wallets.length === book.length + 2, "WALLETS")
   const token = (nonce) => getCreateAddress({ from: wallets[0].address, nonce })
   const pairId = hash(
     ["bytes32", "uint256", "address", "address"],
@@ -372,10 +381,30 @@ export async function prepare(book, progress = () => {}, tape = null, session = 
     check(settled, "UNSETTLED")
     return { ...packet, batchHash, snapshots, receipts: vm.receipts }
   }
+  // An allowlist, never a filtered copy of the full transcript. Preserve the
+  // contract's flat, ordered roots with digests in place of other desks.
+  function disclose(index) {
+    check(settled, "UNSETTLED")
+    const position = ordered.findIndex((o) => o.index === index)
+    check(position >= 0, "DESK")
+    return structuredClone({
+      version: "ciphermesh:desk:1",
+      contract: house.to,
+      batch,
+      position,
+      siblings: checks.flatMap((c, j) => (j === position ? [] : [[c.intentDigest, c.proofEvidenceDigest]])),
+      intent: intents[position],
+      intentSignature: intentSigs[position],
+      allocation: allocations[position],
+      approvalSignature: votes[position],
+      proof: packet.proofs[position],
+    })
+  }
   return {
     vote,
     execute,
     report,
+    disclose,
     result,
     batchHash,
     proofs: packet.proofs,
@@ -387,9 +416,16 @@ export async function prepare(book, progress = () => {}, tape = null, session = 
 }
 
 export async function audit(file, progress) {
-  check(file.version === version && file.keyId === keyId, "VERSION")
+  check(file?.version === version && file.keyId === keyId, "VERSION")
+  validate(file.book)
   check(
-    Array.isArray(file.votes) &&
+    Array.isArray(file.owners) &&
+      Array.isArray(file.proofs) &&
+      file.proofs.length === file.book.length &&
+      Array.isArray(file.signatures) &&
+      file.signatures.length <= 64 &&
+      file.signatures.every((s) => typeof s === "string" && /^0x[0-9a-f]{130}$/.test(s)) &&
+      Array.isArray(file.votes) &&
       file.votes.length === file.book.length &&
       Array.isArray(file.steps) &&
       range(file.steps.length, 1, 8),

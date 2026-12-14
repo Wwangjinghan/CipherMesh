@@ -1,13 +1,12 @@
 # CipherMesh
 
-**Clearing Studio** · [Download the offline kit](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [Watch the 32-second demo](studio/showcase/CipherMesh-demo.mp4) · [Build and verify](studio/README.md) · [Sample receipt](studio/showcase/CipherMesh-receipt.json)
+**Clearing Studio** · [Download the offline kit](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [32-second scenario](studio/showcase/CipherMesh-challenge.mp4) · [Atomic rollback](studio/showcase/CipherMesh-demo.mp4) · [Build and verify](studio/README.md)
 
-Six desks, ten token transfers, one failed final payment. Replay the rollback,
-restore the missing satoshi of approval and verify the whole batch in a fresh
-local EVM. The interactive sandbox uses temporary keys and test assets.
-Unzip the kit and open `brief.html` in Edge or Chrome. Select English for the pilot brief.
+Six desks agree on a batch. One cuts its limit before signing. How much can still clear? Change the limit, compare up to 100 order sizes, then review the revised allocations before each simulated desk signs. Verify [one desk’s proof](studio/showcase/CipherMesh-case.desk.json) offline or replay the [entire batch](studio/showcase/CipherMesh-case.json) in a fresh local EVM.
 
-![CipherMesh Clearing Studio](studio/showcase/start.png)
+Unzip the kit and open `brief.html` in Edge or Chrome. Choose English for the pilot brief. The interactive sandbox uses ephemeral keys and test assets. The separate rollback film has its [own receipt](studio/showcase/CipherMesh-receipt.json).
+
+![Inspect one desk's signatures and Groth16 proof without its peers' raw orders](studio/showcase/proof.png)
 
 The [original allocation preview](preview/README.md) is retained for comparison.
 The sections below describe the wider CipherMesh runtime.

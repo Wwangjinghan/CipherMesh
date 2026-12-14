@@ -2,3 +2,5 @@
 *.mp4 binary
 *.png binary
 *.circom text eol=lf
+showcase/*.json text eol=lf
+showcase/*.zip binary

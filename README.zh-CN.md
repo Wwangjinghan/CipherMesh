@@ -1,12 +1,12 @@
 # CipherMesh
 
-**批量交割工作台**　[下载离线包](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [32 秒实录](studio/showcase/CipherMesh-demo.mp4) · [本地构建](studio/README.md) · [同批次凭证](studio/showcase/CipherMesh-receipt.json)
+**批量交割工作台**　[下载离线包](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [32 秒风控推演](studio/showcase/CipherMesh-challenge.mp4) · [回滚实录](studio/showcase/CipherMesh-demo.mp4) · [本地构建](studio/README.md) · [评审记录](studio/REVIEW.zh-CN.md)
 
-六方交割，最后一笔少授权一聪。回放此前九次转账如何撤销，再补足授权、完成交割并独立复验。演示使用本地 EVM、临时密钥和测试资产。解压离线包，打开 `brief.html` 即可开始。
+六家机构已撮合 24 tBTC，一家临时收紧额度。最多试算 100 种委托量，先看每家的收付怎么变，再决定是否采纳。独立核验器可检查[单方凭证](studio/showcase/CipherMesh-case.desk.json)，工作台可复验[推演完整回执](studio/showcase/CipherMesh-case.json)。另一个批次演示末笔少授权一聪后前九笔全部撤销，配有[回滚完整回执](studio/showcase/CipherMesh-receipt.json)。
 
-在 `studio` 目录用 Node 24 运行 `npm ci` 和 `npm run build`，用浏览器打开 `dist/CipherMesh.html`。选择「演示全流程」或编辑订单。使用「凭证复验」打开实录配套的 JSON。工作台使用单独的 Groth16 额度电路，下面介绍完整项目。
+解压离线包后打开 `brief.html`。如需从源码构建，在 `studio` 目录用 Node 24 运行 `npm ci` 和 `npm run build`，打开 `dist/CipherMesh.html` 或 `dist/CipherMesh-Verify.html`。演示使用本地 EVM、临时密钥、测试资产与单独的 Groth16 额度电路。下文介绍完整项目。
 
-![交割工作台](studio/showcase/start.png)
+![风控推演](studio/showcase/scenario.png)
 
 > CipherMesh 是一套面向高约束金融任务的可验证、隐私感知多 Agent 协作与模拟执行系统。
 
