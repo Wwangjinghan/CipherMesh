@@ -30,7 +30,7 @@ function render() {
     // used on both sides so split fills sum to the desk's allocation.
     if (!q.volume) {
       plot.innerHTML =
-        '<div class="empty">' + t("价格没有交集，暂无分配。", "No matched allocations.") + "</div>"
+        '<div class="empty">' + t("最高买价低于最低卖价，无法成交。", "No matched allocations.") + "</div>"
       return
     }
     const sides = [0, 1].map((side) =>
@@ -140,11 +140,11 @@ function render() {
       "<b>" +
       fmt(p * 100) +
       ' tUSDC</b><div class="buy">' +
-      t("买量", "Demand") +
+      t("买单量", "Demand") +
       " " +
       fmt(demand(p)) +
       '</div><div class="sell">' +
-      t("卖量", "Supply") +
+      t("卖单量", "Supply") +
       " " +
       fmt(supply(p)) +
       "</div>"

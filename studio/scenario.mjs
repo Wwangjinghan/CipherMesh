@@ -33,27 +33,27 @@ export function showScenario({ state: s, book, t, select, commit, started }) {
   <div class="grid labgrid">
    <section class="market">
     <div class="metrics" id="impact"></div>
-    <div class="between curveTitle"><b>${label(i)} · ${t("成交额", "Notional")} <small>tUSDC</small></b><div class="legend"><span class="buy">${t("可用", "Eligible")}</span><span class="sell">${t("排除", "Excluded")}</span></div></div>
-    <div id="curve" tabindex="0" role="slider" aria-label="${t("逐笔查看方案", "Inspect candidates")}" aria-valuemin="1" aria-valuemax="${candidates.length}"></div>
+    <div class="between curveTitle"><b>${label(i)} · ${t("成交额", "Notional")} <small>tUSDC</small></b><div class="legend"><span class="buy">${t("可行", "Eligible")}</span><span class="sell">${t("已排除", "Excluded")}</span></div></div>
+    <div id="curve" tabindex="0" role="slider" aria-label="${t("逐一查看候选方案", "Inspect candidates")}" aria-valuemin="1" aria-valuemax="${candidates.length}"></div>
     <div class="curveFoot" id="pointText"></div>
    </section>
    <aside class="plan">
-    <div class="between panelHead"><h2>${t("收紧额度", "Tighten a limit")}</h2>
-     <select id="target" aria-label="${t("选择交易方", "Select desk")}">${m.before.rows.map((r, k) => `<option value="${k}" ${k === i ? "selected" : ""}>${t("机构", "Desk")} ${label(k)} · ${r.side ? t("卖方", "Sell") : t("买方", "Buy")}</option>`).join("")}</select></div>
+    <div class="between panelHead"><h2>${t("调低成交额上限", "Tighten a limit")}</h2>
+     <select id="target" aria-label="${t("选择交易台", "Select desk")}">${m.before.rows.map((r, k) => `<option value="${k}" ${k === i ? "selected" : ""}>${t("交易台", "Desk")} ${label(k)} · ${r.side ? t("卖方", "Sell") : t("买方", "Buy")}</option>`).join("")}</select></div>
     <div class="planBody">
-     <label for="ceiling">${t("假设额度", "Simulated limit")} · tUSDC</label>
-     <div class="limitInput"><input id="ceiling" type="number" min="1" step="1" max="${max}" value="${s.cap}"><small>${t("仅本机", "Local only")}</small></div>
-     <input id="moveCap" aria-label="${t("调节额度", "Adjust limit")}" type="range" min="1" max="${scale}" value="${Math.min(scale, s.cap)}">
+     <label for="ceiling">${t("模拟成交额上限", "Simulated limit")} · tUSDC</label>
+     <div class="limitInput"><input id="ceiling" type="number" min="1" step="1" max="${max}" value="${s.cap}"><small>${t("仅本机可见", "Local only")}</small></div>
+     <input id="moveCap" aria-label="${t("调整成交额上限", "Adjust limit")}" type="range" min="1" max="${scale}" value="${Math.min(scale, s.cap)}">
      <div class="capKeys">${[50, 75, 90, 100].map((v) => `<button data-pct="${v}" ${!initial || Math.ceil((initial * v) / 100) > max ? "disabled" : ""}>${v}%</button>`).join("")}</div>
-     <p class="sub">${t("原成交额 ", "Base notional ")}${money(before.quote)} tUSDC<br>${t("原额度上限 ", "Existing cap ")}${money(book[i].ceiling)} tUSDC</p>
+     <p class="sub">${t("原成交额 ", "Base notional ")}${money(before.quote)} tUSDC<br>${t("原成交额上限 ", "Existing cap ")}${money(book[i].ceiling)} tUSDC</p>
      <div class="change" id="suggest" aria-live="polite"></div>
      <button id="accept" class="primary">${t("采纳方案并返回", "Apply to order book")}</button>
-     <p class="sub">${started ? t("采纳后会替换当前批次，原签名不会沿用。请先保存需要的凭证。", "Applying replaces the active batch and its signatures. Save any receipt first.") : t("采纳仅更新本地订单，之后还需各方证明和签名。", "Only the local draft changes. Each desk must still prove and sign.")}</p>
+     <p class="sub">${started ? t("采纳后将替换当前批次，原有签名不会沿用。请先保存需要的凭证。", "Applying replaces the active batch and its signatures. Save any receipt first.") : t("采纳后仅更新本地订单草稿，各方仍需提供限额证明并签名。", "Only the local draft changes. Each desk must still prove and sign.")}</p>
     </div>
     <div class="rationale" id="reasons"></div>
    </aside>
    <article>
-    <div class="between tablehead"><h2>${t("各方收付变化", "Allocation impact")}</h2><small>${t("比较原订单与建议方案", "Original vs. proposed")}</small></div>
+    <div class="between tablehead"><h2>${t("各方成交情况", "Allocation impact")}</h2><small>${t("比较原订单与建议方案", "Original vs. proposed")}</small></div>
     <div class="scroll" id="changes"></div>
    </article>
   </div>`
@@ -95,9 +95,9 @@ export function showScenario({ state: s, book, t, select, commit, started }) {
     const keep = to ? (100 * to.volume) / m.before.volume : 0
     const metrics = [
       [t("原成交量", "Initial volume"), units(m.before.volume), "tBTC"],
-      [t("方案成交量", "New volume"), to ? units(to.volume) : "—", "tBTC"],
-      [t("保留比例", "Retained"), to ? display(keep) + "%" : "—", ""],
-      [t("可用方案", "Eligible"), count + " / " + points.length, ""],
+      [t("调整后成交量", "New volume"), to ? units(to.volume) : "—", "tBTC"],
+      [t("成交量保留比例", "Retained"), to ? display(keep) + "%" : "—", ""],
+      [t("可行方案", "Eligible"), count + " / " + points.length, ""],
     ]
     $("impact").innerHTML = metrics
       .map(([name, val, u]) => `<div><small>${name}</small><b>${val} <em>${u}</em></b></div>`)
@@ -105,51 +105,51 @@ export function showScenario({ state: s, book, t, select, commit, started }) {
     const reasons = !valid
       ? t("输入 1 到 " + max + " 的整数。", "Enter an integer between 1 and " + max + ".")
       : !m.before.volume
-        ? t("买卖限价没有交集。请先编辑限价。", "Prices do not cross. Review the limits.")
+        ? t("最高买价低于最低卖价。请先调整限价。", "Prices do not cross. Review the limits.")
         : !best
           ? t(
-              "没有满足全部额度、且本方有成交的候选方案。请调整额度或交易方。",
+              "没有方案能让本方成交且各方均不超限。请调整成交额上限或选择其他交易台。",
               "No candidate fills this desk within all caps. Try a different limit or desk.",
             )
           : best.qty === before.qty
-            ? t("原数量已满足这项约束。", "The original size meets this limit.")
-            : t("将 " + label(i) + " 的委托量调整为", "Resize " + label(i) + " to")
+            ? t("原委托量已符合限额要求。", "The original size meets this limit.")
+            : t("将交易台 " + label(i) + " 的委托量调整为", "Resize " + label(i) + " to")
     $("suggest").innerHTML = `<span class="${best ? "" : "sell"}">${reasons}</span>${
       best
         ? `<b>${units(best.qty)} <small>tBTC</small></b>
     <div class="pair"><span>${t("本方成交额", "Desk notional")}</span><span>${money(best.quote)}</span></div>
-    <div class="pair"><span>${t("剩余额度", "Headroom")}</span><span class="buy">${money(cap * 1e6 - best.quote)}</span></div>`
+    <div class="pair"><span>${t("剩余成交限额", "Headroom")}</span><span class="buy">${money(cap * 1e6 - best.quote)}</span></div>`
         : ""
     }`
     $("accept").disabled = !best || !valid || (best.qty === before.qty && cap === max)
     $("reasons").innerHTML =
-      `<h3>${t("决策依据", "Decision record")}</h3>` +
+      `<h3>${t("筛选依据", "Decision record")}</h3>` +
       [
         [
-          "Research",
+          t("市场分析", "Research"),
           t(
-            "买量 " + units(m.bids) + "，卖量 " + units(m.asks) + " tBTC。",
+            "买单总量 " + units(m.bids) + " tBTC，卖单总量 " + units(m.asks) + " tBTC。",
             "Bids " + units(m.bids) + ", asks " + units(m.asks) + " tBTC.",
           ),
         ],
         [
-          "Quant",
+          t("量化测算", "Quant"),
           t(
-            "按原委托的 1% 至 100% 重算，向下取整至聪并去重。",
+            "按原委托量的 1% 至 100% 逐一试算，以聪为单位向下取整并去重。",
             "Reprice sizes from 1% to 100%, rounding down to distinct satoshis.",
           ),
         ],
         [
-          "Risk",
+          t("风险检查", "Risk"),
           t(
-            "逐方检查成交额，排除超额和本方无成交的方案。",
+            "排除任一方超限或所选交易台未成交的方案。",
             "Exclude cap breaches and zero fills for the selected desk.",
           ),
         ],
         [
-          "Supervisor",
+          t("方案选择", "Supervisor"),
           t(
-            "优先保留总成交量，再选改动最小的委托。请人工确认。",
+            "优先选择总成交量最大的方案。若成交量相同，选择委托量改动最小的方案，交由人工确认。",
             "Maximize batch volume, then minimize the size change. Await human approval.",
           ),
         ],
@@ -157,7 +157,7 @@ export function showScenario({ state: s, book, t, select, commit, started }) {
         .map(([k, v]) => `<div><b>${k}</b><span>${v}</span></div>`)
         .join("")
     const fields = t(
-      ["机构", "原分配量", "新分配量", "新成交额 · tUSDC", "成交额变化"],
+      ["交易台", "原成交量 · tBTC", "新成交量 · tBTC", "新成交额 · tUSDC", "成交额变化"],
       ["Desk", "Initial · tBTC", "New · tBTC", "New · tUSDC", "∆ notional"],
     )
     $("changes").innerHTML =
@@ -221,7 +221,7 @@ export function showScenario({ state: s, book, t, select, commit, started }) {
     })
     if (s.cap * 1e6 === ceiling && input.getAttribute("aria-invalid") === "false") {
       g += path(`M${l} ${y(ceiling)}H${r}`, "#ecddac", 'stroke-dasharray="4 4"')
-      g += txt(l, y(ceiling) - 9, t("额度 ", "Limit ") + money(ceiling), "start", "#ecddac")
+      g += txt(l, y(ceiling) - 9, t("限额 ", "Limit ") + money(ceiling), "start", "#ecddac")
     }
     if (best) {
       const xx = x(points.indexOf(best)),
@@ -239,9 +239,9 @@ export function showScenario({ state: s, book, t, select, commit, started }) {
         p === best
           ? t("建议", "Selected")
           : p.ok
-            ? t("可用", "Eligible")
+            ? t("可行", "Eligible")
             : p.blocked.length
-              ? p.blocked.map(label).join(" / ") + t(" 超额", " over limit")
+              ? p.blocked.map(label).join(" / ") + t(" 超限", " over limit")
               : t("未成交", "No fill")
       const info =
         t("委托 ", "Size ") +

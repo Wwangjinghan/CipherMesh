@@ -99,7 +99,7 @@ const msg = (text, type = "") => `<div class="call ${type}" role="status">${text
 const presetNames = () =>
   en
     ? ["Six desks", "Three desks", "Eight desks", "Over budget", "No cross", "Custom"]
-    : ["六方交割", "三方分配", "八方撮合", "额度不足", "价格不交叉", "自定义订单"]
+    : ["六个交易台", "三个交易台", "八个交易台", "成交额超限", "买卖价不匹配", "自定义订单"]
 const steps = () =>
   en
     ? {
@@ -108,7 +108,15 @@ const steps = () =>
         settle: "Settlement",
         replay: "Duplicate submission",
       }
-    : { alter: "多扣一单位", short: "末笔少授权", settle: "原子交割", replay: "重复提交" }
+    : { alter: "篡改扣款额", short: "末笔授权不足", settle: "原子结算", replay: "重复提交" }
+// Keep the original event or revert name available in the receipt inspector.
+const contractResult = (reason) => {
+  if (!reason) return "已结算"
+  if (reason === "InvalidAllocation") return "分配方案无效"
+  if (reason === "ERC20InsufficientAllowance") return "转账授权额度不足"
+  if (reason === "BatchReplay") return "拒绝重复提交"
+  return reason
+}
 const getStep = (k) => round?.snapshots.find((s) => s.mode === k)
 const signedAll = () => round && signed.length === book.length
 const blocked = () => quote.rows.findIndex((r, i) => r.quote > book[i].ceiling)
@@ -158,11 +166,15 @@ function reset(next) {
 }
 function header() {
   document.documentElement.lang = en ? "en" : "zh-CN"
-  $("lang").textContent = t("EN", "中")
+  document.title = t("清算工作台 · CipherMesh", "Clearing Studio — CipherMesh")
+  $("lang").textContent = t("EN", "中文")
+  $("lang").setAttribute("aria-label", t("切换到英文", "Switch to Chinese"))
+  $("help").setAttribute("aria-label", t("工作台说明", "About"))
+  $("envLabel").textContent = t("本地 EVM", "Local EVM")
   set(
     "nav",
     [
-      [0, t("交割工作台", "Clearing Studio")],
+      [0, t("清算工作台", "Clearing Studio")],
       [2, t("风控推演", "Scenarios")],
       [3, t("单方凭证", "Desk proof")],
       [1, t("整批复验", "Verify receipt")],
@@ -182,7 +194,7 @@ function header() {
   $("nav").querySelector(".active").setAttribute("aria-current", "page")
   set(
     "footer",
-    `<span>${t("本地测试资产 · 单设备模拟多方 · 私有额度使用开发参数证明 · 无真实资金转移", "Test assets · One device simulates all desks · Development proof parameters · No real funds")}</span>${action("help", t("工作台说明", "About this sandbox"), "")}`,
+    `<span>${t("单机模拟多个交易台 · 使用测试资产和开发用证明参数 · 不涉及真实资金", "Test assets · One device simulates all desks · Development proof parameters · No real funds")}</span>${action("help", t("工作台说明", "About this sandbox"), "")}`,
   )
 }
 function render() {
@@ -196,10 +208,10 @@ function render() {
     const samples = current ? current.result.rows.map((_, i) => current.disclose(i)) : examples.samples
     const source = current
       ? deskState.fromAudit
-        ? t("复验批次", "Verified receipt")
-        : t("本轮交割", "Current batch")
+        ? t("已复验的批次", "Verified receipt")
+        : t("当前批次", "Current batch")
       : examples.filmed
-        ? t("回滚实录", "Rollback demo")
+        ? t("回滚演示", "Rollback demo")
         : t("示例凭证", "Sample proof")
     releasePanel = deskReader({
       root: $("proofPane"),
@@ -212,10 +224,10 @@ function render() {
     return
   }
   set("title", "tBTC <span>/</span> tUSDC")
-  set("demo", t("模拟交割", "Sandbox"))
+  set("demo", t("模拟结算", "Sandbox"))
   set(
     "tools",
-    `<select id="scenario" aria-label="Scenario" ${busy ? "disabled" : ""}>${presetNames()
+    `<select id="scenario" aria-label="${t("订单场景", "Scenario")}" ${busy ? "disabled" : ""}>${presetNames()
       .map(
         (p, i) =>
           `<option value="${i}" ${i === preset ? "selected" : ""} ${i === 5 ? "disabled" : ""}>${p}</option>`,
@@ -239,12 +251,12 @@ function render() {
     [
       [t("统一成交价", "Clearing price"), quote.price ? pretty(quote.price * 100) : "—", "tUSDC"],
       [
-        getStep("settle") ? t("已交割金额", "Settled notional") : t("撮合金额", "Matched notional"),
+        getStep("settle") ? t("已结算金额", "Settled notional") : t("撮合金额", "Matched notional"),
         usd(quote.price * quote.volume),
         "tUSDC",
       ],
-      [t("成交数量", "Volume"), base(quote.volume), "tBTC"],
-      [t("买方成交率", "Bid fill"), pretty((quote.volume * 100) / demand, 2) + "%", ""],
+      [t("成交量", "Volume"), base(quote.volume), "tBTC"],
+      [t("买单成交比例", "Bid fill"), pretty((quote.volume * 100) / demand, 2) + "%", ""],
     ]
       .map(
         ([title, value, unit]) =>
@@ -276,26 +288,26 @@ function rail() {
     ran = getStep("replay")
   const stage = !quote.volume ? 0 : !round ? 1 : !signedAll() ? 2 : !settled ? 3 : 4
   const labels = [
-    [t("撮合", "Matching"), t(n + " 方意向 · 按比例分配", n + " desks · Pro-rata fills")],
-    [t("额度证明", "Limit proofs"), "" + checked.length + " / " + n + " · Groth16"],
+    [t("撮合", "Matching"), t(n + " 个交易台 · 按比例分配", n + " desks · Pro-rata fills")],
+    [t("限额证明", "Limit proofs"), "" + checked.length + " / " + n + " · Groth16"],
     [t("逐方授权", "Authorizations"), "" + signed.length + " / " + n + " · EIP-712"],
     [
-      t("原子交割", "Atomic settlement"),
-      settled ? short(settled.receipt.hash) : t("等待全体授权", "All signatures required"),
+      t("原子结算", "Atomic settlement"),
+      settled ? short(settled.receipt.hash) : t("等待各方签名", "All signatures required"),
     ],
   ]
   let desc = t(
-    "先验证私有额度，再由各方签署实际收付金额。",
+    "各方先证明成交额未超限，再签名确认收付金额。",
     "Each desk proves its notional fits its private limit, then approves the exact transfer.",
   )
   let type = "",
-    ctas = action("prove", t("生成并验证证明", "Prove & verify limits"), "primary", busy)
+    ctas = action("prove", t("生成并核验限额证明", "Prove & verify limits"), "primary", busy)
   if (!quote.volume || fault >= 0) {
     type = "bad"
     desc = !quote.volume
-      ? t("买价均低于卖价，没有可交割的订单。", "Bids are below asks. No match to settle.")
+      ? t("最高买价低于最低卖价，无法成交。", "Bids are below asks. No match to settle.")
       : t(
-          tag(fault) + " 的成交额超过私有额度。请调整数量或额度。",
+          tag(fault) + " 的成交额超出上限。请调整委托量或成交额上限。",
           tag(fault) + " exceeds its private budget. Adjust size or budget.",
         )
     ctas =
@@ -305,11 +317,11 @@ function rail() {
     type = "success"
     desc = ran
       ? t(
-          "重放被拒绝。两种测试资产只交割了一次，合约余额均为零。",
+          "重复提交已被拒绝。这批交易只结算了一次，合约未留存任何测试资产。",
           "Replay rejected. Settled once with zero tokens left in custody.",
         )
       : t(
-          "所有余额已核对，合约没有留存测试资产。再提交一次，检查能否重复扣款。",
+          "各方余额已核对，合约未留存测试资产。可重复提交这批交易，检查是否会重复扣款。",
           "Balances reconcile. Resubmit the same batch to test double charging.",
         )
     ctas =
@@ -319,42 +331,42 @@ function rail() {
         "btn",
         busy,
       ) +
-      action("export", icon("save") + t("导出整批", "Export batch"), "primary", busy) +
-      action("view:3", t("只出示一方的凭证", "Share one desk only"), "btn singleLink", busy)
+      action("export", icon("save") + t("导出完整回执", "Export batch"), "primary", busy) +
+      action("view:3", t("查看单方凭证", "Share one desk only"), "btn singleLink", busy)
   } else if (signedAll()) {
     desc = t(
-      "所有授权已收齐。可以直接交割，或先让最后一笔转账失败，验证整批回滚。",
+      "各方均已签名。可直接结算，也可先模拟最后一笔转账失败，验证整批转账是否会回滚。",
       "All signed. Try failing the final transfer before settlement.",
     )
     if (last === "short") {
       const count = getStep("short").receipt.innerTransfers
       desc = t(
-        "最后一笔少授权 1 聪。此前 " + count + " 次转账已全部撤销，余额未变。授权已补足。",
+        "最后一笔转账的授权额度差 1 聪。此前 " + count + " 笔转账已全部回滚，余额未变。现已补足授权额度。",
         "Short by one satoshi. All " + count + " prior transfers rolled back. Allowance restored.",
       )
       type = "bad"
     } else if (last === "alter") {
       desc = t(
-        "多扣 0.000001 tUSDC，合约拒绝了修改后的分配。余额未变。",
+        "尝试多扣 0.000001 tUSDC 后，合约拒绝了被篡改的分配方案。余额未变。",
         "Adding 0.000001 tUSDC triggered InvalidAllocation. Balances unchanged.",
       )
       type = "bad"
     }
     ctas =
       '<div class="mini">' +
-      action("alter", t("多扣 1 单位", "Alter debit"), "btn", busy || getStep("alter")) +
-      action("short", t("末笔少授权", "Fail final leg"), "btn", busy || getStep("short")) +
+      action("alter", t("篡改扣款额", "Alter debit"), "btn", busy || getStep("alter")) +
+      action("short", t("末笔授权不足", "Fail final leg"), "btn", busy || getStep("short")) +
       "</div>" +
-      action("settle", t("执行原子交割", "Settle atomically"), "primary", busy)
+      action("settle", t("执行原子结算", "Settle atomically"), "primary", busy)
   } else if (round) {
     desc = t(
-      "在订单表中选择交易方，核对收付并签名。所有人确认后才能交割。",
+      "在订单表中选择交易台，核对收付金额并签名。各方均已签名后才能结算。",
       "Select a desk in the book to review its payment. Settlement needs every signature.",
     )
-    ctas = action("all", t("模拟剩余各方签署", "Sign remaining desks"), "primary", busy)
+    ctas = action("all", t("模拟其余各方签名", "Sign remaining desks"), "primary", busy)
   }
   if (error) {
-    desc = error
+    desc = error()
     type = "bad"
     ctas = action("reset", t("重建批次", "Rebuild"), "primary", busy)
   }
@@ -368,7 +380,7 @@ function rail() {
     : fault >= 0 || !quote.volume
       ? t("需调整", "Review")
       : settled
-        ? t("已交割", "Settled")
+        ? t("已结算", "Settled")
         : busy
           ? t("执行中", "In progress")
           : t("待处理", "Pending")
@@ -393,7 +405,7 @@ function rail() {
           : r.quote > book[i].ceiling
             ? t("超额", "Over cap")
             : checked.includes(i)
-              ? t("待签署", "Review")
+              ? t("待签名", "Review")
               : t("核对", "Review")) +
         "</span></button>",
     )
@@ -401,7 +413,7 @@ function rail() {
   set(
     "rail",
     '<div class="between panelHead"><h2>' +
-      t("交割指令", "Settlement ticket") +
+      t("结算指令", "Settlement ticket") +
       '</h2><span class="state">' +
       currentLabel +
       "</span></div>" +
@@ -436,11 +448,11 @@ function rail() {
       '<div class="between reviewHead"><h3>' +
       t("逐方核对", "Desk review") +
       "</h3><small>" +
-      t("分配量", "Allocation") +
+      t("成交量", "Allocation") +
       " · tBTC</small></div>" +
       orders +
       (getStep("short")
-        ? action("trace:short", icon("play") + t("回放整批回滚", "Replay rollback"), "traceBtn", busy)
+        ? action("trace:short", icon("play") + t("回放回滚过程", "Replay rollback"), "traceBtn", busy)
         : ""),
   )
 }
@@ -466,14 +478,14 @@ function renderTable() {
       table(
         en
           ? ["Desk", "Size · tBTC", "Limit", "Allocated · tBTC", "Fill rate", "Flow · tUSDC", "Status", ""]
-          : ["交易方", "委托量 · tBTC", "限价", "分配量 · tBTC", "满足率", "净收付 · tUSDC", "状态", ""],
+          : ["交易台", "委托量 · tBTC", "限价", "成交量 · tBTC", "成交比例", "净收付 · tUSDC", "状态", ""],
         quote.rows.map((o, i) => {
           const pct = (o.fill / o.qty) * 100
           const txt =
             o.quote > book[i].ceiling
-              ? t("超额", "Over limit")
+              ? t("超限", "Over limit")
               : getStep("settle")
-                ? t("已交割", "Settled")
+                ? t("已结算", "Settled")
                 : signed.includes(i)
                   ? t("已授权", "Signed")
                   : checked.includes(i)
@@ -504,7 +516,7 @@ function renderTable() {
         table(
           en
             ? ["Desk", "tBTC before", "tBTC after", "tUSDC before", "tUSDC after", "Δ tUSDC"]
-            : ["交易方", "交割前 tBTC", "交割后 tBTC", "交割前 tUSDC", "交割后 tUSDC", "tUSDC 净变化"],
+            : ["交易台", "结算前 tBTC", "结算后 tBTC", "结算前 tUSDC", "结算后 tUSDC", "tUSDC 净变化"],
           snap.before.map((a, i) => {
             const b = snap.after[i]
             return [
@@ -524,14 +536,14 @@ function renderTable() {
         table(
           en
             ? ["Action", "Transaction", "EVM result", "Gas", "Transfers kept", ""]
-            : ["动作", "交易哈希", "合约结果", "Gas", "保留转账数", ""],
+            : ["动作", "交易哈希", "合约结果", "Gas", "生效转账数", ""],
           round.snapshots.map(({ mode, receipt: r }) => [
             steps()[mode],
             short(r.hash),
             '<span class="pill ' +
               (r.status ? "good" : "bad") +
               '">' +
-              (r.reason || "BatchSettled") +
+              (en ? r.reason || "BatchSettled" : contractResult(r.reason)) +
               "</span>",
             pretty(r.gas),
             r.status ? r.innerTransfers : 0,
@@ -599,7 +611,7 @@ function renderPlan() {
         screen = 0
         reset(next)
         window.scrollTo(0, 0)
-        toast(t("已采用试算方案。请重新核对并授权。", "Plan applied. Review and authorize the new draft."))
+        toast(t("已采纳试算方案。请重新核对并签名。", "Plan applied. Review and authorize the new draft."))
       } catch {
         toast(t("方案复算不一致，未更改订单。请重新试算。", "Recheck failed. The book is unchanged."))
       }
@@ -618,7 +630,7 @@ function importOrders() {
       template +
       '</pre><p class="note">' +
       t(
-        "CSV 需保留表头，买方 2–4 家，卖方 1–4 家。数量最多 8 位小数，限价为 100 的整数倍，额度为正整数。",
+        "请保留 CSV 表头。需有 2–4 个买方、1–4 个卖方。委托量最多保留 8 位小数，限价须为 100 的整数倍，成交额上限须为正整数。",
         "Keep the header. Use 2–4 buyers and 1–4 sellers, 8 decimals at most, 100-unit price ticks and whole-number caps.",
       ) +
       '</p><input id="csvInput" type="file" hidden accept=".csv,text/csv"><div class="error" id="csvProblem" role="status"></div><div class="actions">' +
@@ -663,7 +675,7 @@ function desk(i) {
     side(o) + " " + tag(i) + " · " + t("分配确认", "Review allocation"),
     '<p class="intro">' +
       t(
-        "核对本方意向和最终收付。签名绑定本批次、金额和交割明细。",
+        "请核对本方订单和收付金额。签名将绑定当前批次、成交金额和转账明细。",
         "Review the exact settlement. The signature binds the batch, transfer amounts and fill details.",
       ) +
       "</p>" +
@@ -671,7 +683,7 @@ function desk(i) {
         [t("委托", "Order"), base(o.qty) + " tBTC @ " + pretty(o.limit * 100)],
         [t("支付", "Pay"), pay],
         [t("收取", "Receive"), receive],
-        [t("私有额度 · 本机可见", "Local limit"), usd(book[i].ceiling) + " tUSDC"],
+        [t("成交额上限 · 本机可见", "Local limit"), usd(book[i].ceiling) + " tUSDC"],
         ...(round
           ? [
               [t("临时地址", "Local key"), o.owner],
@@ -683,7 +695,7 @@ function desk(i) {
         signed.includes(i)
           ? t("已签名 · EIP-712", "Signed · EIP-712")
           : round
-            ? t("额度证明已通过验证。", "Budget proof verified.")
+            ? t("限额证明已通过验证。", "Budget proof verified.")
             : t("当前是订单预览。", "This is an order preview."),
       ) +
       '<div class="actions">' +
@@ -703,12 +715,12 @@ function edit(init = true) {
     t("编辑订单", "Edit orders"),
     '<p class="intro">' +
       t(
-        "每方设置 tBTC 数量、限价和不写入凭证的 tUSDC 额度。修改后需要重新授权。",
+        "分别设置各交易台的委托量（tBTC）、限价和成交额上限（tUSDC）。上限不会写入凭证。修改后须重新签名。",
         "Limits use 100 tUSDC ticks. Private caps stay out of receipts. Changes start a fresh session.",
       ) +
       "</p>" +
       '<div class="field">' +
-      (en ? ["Desk", "tBTC", "Limit", "Private cap", ""] : ["机构", "数量", "限价", "私有额度", ""])
+      (en ? ["Desk", "tBTC", "Limit", "Private cap", ""] : ["交易台", "委托量", "限价", "成交额上限", ""])
         .map((x) => "<small>" + x + "</small>")
         .join("") +
       "</div>" +
@@ -721,7 +733,7 @@ function edit(init = true) {
               .slice(1)
               .map(
                 (x, j) =>
-                  `<input id="f${i}_${j}" aria-label="${tag(i)} ${["Quantity", "Price", "Cap"][j]}" type="number" min="${[0.00000001, 100, 1][j]}" step="${[0.00000001, 100, 1][j]}" max="${[100, 500000, 1e8][j]}" value="${x}">`,
+                  `<input id="f${i}_${j}" aria-label="${tag(i)} ${(en ? ["Quantity", "Price", "Cap"] : ["委托量", "限价", "成交额上限"])[j]}" type="number" min="${[0.00000001, 100, 1][j]}" step="${[0.00000001, 100, 1][j]}" max="${[100, 500000, 1e8][j]}" value="${x}">`,
               )
               .join("") +
             action("remove:" + i, "×", "", row[0] ? sells <= 1 : buys <= 2) +
@@ -735,7 +747,7 @@ function edit(init = true) {
       "</div>" +
       '<div class="error" id="validation"></div><div class="note">' +
       t(
-        "数量 0–100（不含零），最多 8 位小数。限价为 100 的整数倍，最高 500,000。额度为整数，最高 1 亿。",
+        "委托量须大于 0 且不超过 100，最多保留 8 位小数。限价须为 100 的整数倍，最高 500,000。成交额上限须为正整数，最高 1 亿。",
         "Size > 0 up to 100 with 8 decimals. Price ≤ 500,000. Integer cap ≤ 100 million.",
       ) +
       "</div>" +
@@ -768,10 +780,10 @@ function collect() {
 }
 function proofModal() {
   modal(
-    t("私有额度证明", "Private budget proofs"),
+    t("成交限额证明", "Private budget proofs"),
     '<p class="intro">' +
       t(
-        "每方证明自己的成交额不超过承诺的额度。Solidity 验证器接收公开成交额、临时地址和承诺值。下面是实际证明坐标。",
+        "各交易台分别证明成交额未超过事先承诺的上限。Solidity 验证器的公开输入包括成交额、临时地址和承诺值。下方列出各份证明的坐标。",
         "The Solidity verifier checks notional ≤ committed budget. The public inputs are the amount, address and commitment. Proof coordinates follow.",
       ) +
       '</p><pre id="raw"></pre>',
@@ -792,20 +804,20 @@ function receipt(mode) {
   modal(
     steps()[mode],
     kv([
-      ["TX", r.hash],
-      ["EVM", r.reason || "BatchSettled"],
+      [t("交易哈希", "TX"), r.hash],
+      [t("合约返回值", "EVM"), r.reason || "BatchSettled"],
       ["Gas", pretty(r.gas)],
       [t("已执行的内部转账", "Inner transfers"), r.innerTransfers],
-      [t("最终保留的转账", "Committed transfers"), r.status ? r.innerTransfers : 0],
+      [t("最终生效的转账", "Committed transfers"), r.status ? r.innerTransfers : 0],
     ]) +
       msg(
         r.status
           ? t(
-              "已逐方核对收付与剩余额度，合约留存为零。",
+              "已逐一核对各方收付金额和剩余转账授权额度，合约余额为零。",
               "Per-desk changes reconciled. No tokens remain in the contract.",
             )
           : t(
-              "合约交易回滚。前后代币余额和授权额度一致，未留下转账事件。",
+              "交易已回滚。代币余额和转账授权额度均未改变，未留下转账事件。",
               "Reverted. Token balances and allowances are unchanged. No transfer logs survived.",
             ),
         r.status ? "success" : "bad",
@@ -816,7 +828,7 @@ function receipt(mode) {
 }
 function about() {
   modal(
-    t("如何读这场演示", "Reading the demo"),
+    t("模拟环境说明", "Reading the demo"),
     (en
       ? [
           [
@@ -838,20 +850,20 @@ function about() {
         ]
       : [
           [
-            "哪些是实际执行的？",
-            "每方生成独立临时密钥，签署 V2 意向和确切分配。EthereumJS 在本地运行签名交易，执行仓库的 Solidity 结算合约和两份测试代币合约。",
+            "演示实际执行了哪些操作？",
+            "系统为每个交易台单独生成临时密钥，用来签署 V2 交易意向和分配方案。EthereumJS 在本地执行已签名的交易，调用项目中的 Solidity 结算合约和两份测试代币合约。",
           ],
           [
-            "什么保持私有？",
-            "Groth16 电路证明成交额未超过本方承诺的额度。额度由本方自报，本机操作员可见。额度和随机盐不会写入凭证。订单、地址和成交额在凭证里可见。",
+            "哪些信息不会写入凭证？",
+            "Groth16 证明用于核验成交额是否在承诺的限额内。成交额上限由各交易台自行设定，本机操作人员可以查看。凭证包含订单、地址和成交额，不包含成交额上限和随机盐值。",
           ],
           [
-            "谁验证证明？",
-            "独立 Solidity 验证器在签发测试许可前逐份验算。V2 信任许可签发者。此处使用新建的私有额度电路和本地开发参数，未调用原有 EZKL 模型。",
+            "谁负责核验限额证明？",
+            "独立的 Solidity 验证器逐一核验限额证明。核验通过后，由 V2 合约信任的测试签名方签发结算许可。此处使用新的限额证明电路和本地开发参数，未调用原有的 EZKL 模型。",
           ],
           [
             "边界",
-            "所有角色均在同一设备模拟。每批使用新的虚拟机和固定的本地批次时间。凭证支持同版本重算，不证明机构身份、资信、真实余额或公链终局性。",
+            "各交易台均在同一设备上模拟。每批交易使用独立的虚拟机和固定的本地时间戳。同版本工作台可复验完整回执，但无法核实各方身份、资信或真实余额，也无法证明交易已在公链上最终确认。",
           ],
         ]
     )
@@ -869,7 +881,7 @@ function progress(type, count, index) {
           "Deploying the tokens, verifier and settlement contract…",
         )
       : t(
-          "正在验证 " + tag(index) + " 的私有额度 · " + (count + 1) + " / " + book.length,
+          "正在验证 " + tag(index) + " 的限额证明 · " + (count + 1) + " / " + book.length,
           "Checking desk " + tag(index) + " · " + (count + 1) + " / " + book.length,
         )
   rail()
@@ -882,7 +894,7 @@ async function prove() {
   render()
 }
 async function vote(i) {
-  pending = t("正在签署 " + tag(i) + " 的分配与代币授权…", "Signing and approving desk " + tag(i) + "…")
+  pending = t("正在为交易台 " + tag(i) + " 签署分配方案并授权转账…", "Signing and approving desk " + tag(i) + "…")
   rail()
   await tick(20)
   await round.vote(i)
@@ -934,34 +946,34 @@ function renderAudit() {
   set(
     "verify",
     '<div class="auditbox"><h1>' +
-      t("在全新的虚拟机复验", "Verify in a fresh VM") +
+      t("在新建的虚拟机中复验", "Verify in a fresh VM") +
       '</h1><p class="intro">' +
       t(
-        "拖入本版本导出的 JSON。浏览器会重新部署合约、验算证明、重建签名交易并核对每份回执。文件留在本机。",
+        "拖入本版本导出的完整回执（JSON）。浏览器会重新部署合约、核验证明、重建已签名的交易并逐一核对回执。文件只在本机处理。",
         "Drop a receipt exported by this build. The browser redeploys contracts, verifies proofs, reconstructs signed transactions and compares receipts locally.",
       ) +
       '</p><div class="drop" id="drop"><input id="file" hidden type="file" accept=".json">' +
-      action("open", icon("file") + t("选择凭证", "Open receipt"), "primary", busy) +
+      action("open", icon("file") + t("选择完整回执", "Open receipt"), "primary", busy) +
       (finished ? action("verify", t("复验当前批次", "Use current batch"), "btn", busy) : "") +
-      (examples.filmed ? action("sample", t("使用实录凭证", "Use filmed receipt"), "btn", busy) : "") +
+      (examples.filmed ? action("sample", t("载入演示回执", "Use filmed receipt"), "btn", busy) : "") +
       "</div>" +
-      (auditText ? msg(auditText, busy ? "" : auditOk ? "success" : "bad") : "") +
+      (auditText ? msg(auditText(), busy ? "" : auditOk ? "success" : "bad") : "") +
       (auditOk && !busy
         ? kv([
-            ["Batch", uploaded.batchHash],
-            ["Groth16", uploaded.proofs.length],
+            [t("批次哈希", "Batch"), uploaded.batchHash],
+            [t("Groth16 证明数", "Groth16"), uploaded.proofs.length],
             [t("签名总数", "Signatures"), uploaded.signatures.length],
             [t("重算交易", "Transactions"), uploaded.receipts.length],
             [t("合约调用", "Batch calls"), uploaded.steps.map((k) => steps()[k]).join(" · ")],
           ]) +
           '<div class="line auditControls">' +
           action("extract", t("提取单方凭证", "Extract desk proof"), "primary") +
-          action("tamper", t("把回执金额改 1 单位再验证", "Change one receipt unit and recheck"), "btn") +
+          action("tamper", t("改动回执中的金额后复验", "Change one receipt unit and recheck"), "btn") +
           "</div>"
         : "") +
       '<p class="intro">' +
       t(
-        "凭证验证的是本地执行是否自洽。需使用同一套验证参数，不能由此确认现实身份或公链交易。",
+        "复验需使用相同的验证参数，只能确认本地执行结果是否一致，无法核实参与方的真实身份或公链上的交易。",
         "Verification checks consistency in this local environment. It cannot authenticate real counterparties or attest to public-chain execution.",
       ) +
       "</p></div>",
@@ -981,7 +993,7 @@ async function readFile(file) {
     if (screen === 1 && !busy) await verify(packet)
   } catch {
     auditOk = false
-    auditText = t("无法读取，请选择小于 1 MB 的 JSON。", "Choose a JSON receipt under 1 MB.")
+    auditText = () => t("无法读取，请选择小于 1 MB 的 JSON。", "Choose a JSON receipt under 1 MB.")
     renderAudit()
   }
 }
@@ -991,23 +1003,23 @@ async function verify(packet) {
   verifiedRound = null
   deskState = {}
   auditOk = false
-  auditText = t("正在重建虚拟机…", "Rebuilding the VM…")
+  auditText = () => t("正在重建虚拟机…", "Rebuilding the VM…")
   render()
   try {
     verifiedRound = await audit(packet, (s, i) => {
       if (s === "verified") {
-        auditText = t("已验算证明 ", "Verified proofs ") + (i + 1) + " / " + packet.book.length
+        auditText = () => t("已核验证明 ", "Verified proofs ") + (i + 1) + " / " + packet.book.length
         renderAudit()
       }
     })
     uploaded = packet
     auditOk = true
-    auditText = t(
+    auditText = () => t(
       "复验通过。所有证明、签名、交易回执和余额均与重新执行的结果一致。",
       "Verified. Proofs, signatures, receipts and token balances match the reconstructed run.",
     )
   } catch (e) {
-    auditText =
+    auditText = () =>
       t(
         "复验未通过。请检查文件是否被更改，或使用生成时的同一版页面。",
         "Verification failed. Check the file and make sure you are using the same build.",
@@ -1053,6 +1065,7 @@ async function handle(key) {
   }
   closeTrace()
   if (k === "lang") {
+    $("toast").textContent = ""
     en = !en
     render()
     return
@@ -1142,7 +1155,7 @@ async function handle(key) {
     } else if (steps()[k]) await run(k)
   } catch (e) {
     console.error(e)
-    error = t("执行未完成，未生成有效交割凭证。请重建批次。", "Execution interrupted. Rebuild this batch.")
+    error = () => t("执行未完成，未生成有效结算凭证。请重建批次。", "Execution interrupted. Rebuild this batch.")
   } finally {
     busy = false
     auto = false
@@ -1183,9 +1196,9 @@ function showTrace(mode, guided = false) {
       const heading = end
         ? fail
           ? t("整批回滚，净转账为零", "Rolled back. Zero transfers kept.")
-          : t("整批交割成功", "Batch committed")
+          : t("整批结算成功", "Batch committed")
         : fail
-          ? t("最后一笔少了 1 聪授权", "One satoshi short")
+          ? t("最后一笔转账的授权额度差 1 聪", "One satoshi short")
           : item
             ? deskName(item.from) +
               " → " +
@@ -1194,15 +1207,15 @@ function showTrace(mode, guided = false) {
               (item.asset === "tBTC" ? base(item.amount) : usd(item.amount)) +
               " " +
               item.asset
-            : t("交割开始", "Settlement begins")
+            : t("结算开始", "Settlement begins")
       const detail = end
         ? fail
           ? t(
-              "两种代币余额、授权和防重放标记均恢复，补足授权后可重新提交。",
+              "两种代币的余额、转账授权额度和防重放标记均已恢复。补足授权后可重新提交。",
               "Balances, allowances and replay flags restored. Retry after approval.",
             )
           : t(
-              "交割后已核对各方余额，结算合约没有留存代币。",
+              "结算后已核对各方余额，结算合约没有留存代币。",
               "All balance changes reconciled. Zero custody residue.",
             )
         : fail
@@ -1217,13 +1230,13 @@ function showTrace(mode, guided = false) {
       const executed = list.slice(0, f).filter((e) => e.ok).length
       const metrics = [
         [t("内部调用成功", "Calls passed"), executed],
-        [t("被撤销", "Rolled back"), end && fail ? executed : 0],
-        [t("最终保留", "Committed"), end ? (fail ? 0 : n) : "—"],
+        [t("已回滚", "Rolled back"), end && fail ? executed : 0],
+        [t("最终生效", "Committed"), end ? (fail ? 0 : n) : "—"],
       ]
       $("trace").classList.toggle("fail", fail)
       set(
         "trace",
-        '<div class="between"><span class="eyebrow">EVM TRACE　/　' +
+        '<div class="between"><span class="eyebrow">' + t("EVM 调用记录", "EVM TRACE") + '　/　' +
           short(receipt.hash) +
           "</span>" +
           action("exitTrace", guided ? t("跳过回放", "Skip") : t("关闭回放", "Close"), "") +
@@ -1255,7 +1268,7 @@ function showTrace(mode, guided = false) {
             .join("") +
           '</div><div class="controls">' +
           action("pauseTrace", state.timer ? "Ⅱ" : icon("play"), "") +
-          '<input aria-label="Trace" id="seek" type="range" min="0" max="' +
+          '<input aria-label="' + t("回放进度", "Trace") + '" id="seek" type="range" min="0" max="' +
           (n + 1) +
           '" value="' +
           f +

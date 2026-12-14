@@ -62,21 +62,21 @@ export function deskReader({ root, t, samples, source, prior = {}, remember = ()
       [
         t("凭证格式", "Document format"),
         "V2 · 31337",
-        t("核对协议、地址、字段集和参数范围。", "Check the format, chain, fields and numeric bounds."),
+        t("核对凭证格式、链 ID、字段及数值范围。", "Check the format, chain, fields and numeric bounds."),
       ],
       [
-        t("意向签名", "Intent signature"),
+        t("交易意向签名", "Intent signature"),
         "EIP-712",
         t(
-          "核对签名人、交易对和原意向在批次中的摘要。",
+          "从签名恢复地址，核验这笔交易意向是否计入本批次的意向根。",
           "Recover the owner and check inclusion in the intent root.",
         ),
       ],
       [
-        t("分配签名", "Allocation signature"),
+        t("分配方案签名", "Allocation signature"),
         "EIP-712",
         t(
-          "按签署时的批次头重算哈希，核对本方收付授权。",
+          "重算批次哈希，从签名恢复地址，核对本方是否签署了这份分配方案。",
           "Rebuild the batch hash and recover the signer of the precise allocation.",
         ),
       ],
@@ -84,31 +84,31 @@ export function deskReader({ root, t, samples, source, prior = {}, remember = ()
         t("收付金额", "Transfer arithmetic"),
         "tBTC / tUSDC",
         t(
-          "核对方向、限价和最小单位的乘法，包含零成交情况。",
+          "核对买卖方向和限价，按代币的最小单位重算收付金额，未成交时也要核对。",
           "Reconcile the side, limit and multiplication in integer token units.",
         ),
       ],
       [
-        t("私有额度", "Private ceiling"),
+        t("限额证明", "Private ceiling"),
         "Groth16 · BN254",
         t(
-          "用内置验证密钥检查零知识证明，公开输入是承诺、金额和地址。",
+          "使用内置验证密钥核验零知识证明。公开输入包括承诺值、成交额和签名方地址。",
           "Verify the proof against the pinned key, commitment, notional and owner.",
         ),
       ],
       [
-        t("证明归属", "Evidence inclusion"),
+        t("批次归属", "Evidence inclusion"),
         "Keccak-256",
         t(
-          "重算本方证据摘要，与其余摘要按原始顺序一同核对证据根。",
+          "重算本方证据摘要，再与其余各方的摘要按原顺序合并，核对整批交易的证据根。",
           "Reconstruct this proof’s evidence leaf and the ordered evidence root.",
         ),
       ],
     ]
-    const chosen = file ? t("已导入", "Imported") : t("机构 ", "Desk ") + letters[index]
+    const chosen = file ? t("已导入", "Imported") : t("交易台 ", "Desk ") + letters[index]
     root.innerHTML = `<div class="head proofHead"><div class="line"><h1>${t("单方凭证", "Desk proof")}</h1>
       <span class="badge">${file ? t("本地文件", "Local file") : source}</span></div>
-     <div class="line">${!file && samples.length > 1 ? `<select id="pickDesk" aria-label="${t("切换机构", "Choose desk")}">${samples.map((p, k) => `<option value="${k}" ${k === index ? "selected" : ""}>${t("机构 ", "Desk ") + letters[k]} · ${p.intent.side ? t("卖方", "Sell") : t("买方", "Buy")}</option>`).join("")}</select>` : ""}
+     <div class="line">${!file && samples.length > 1 ? `<select id="pickDesk" aria-label="${t("切换交易台", "Choose desk")}">${samples.map((p, k) => `<option value="${k}" ${k === index ? "selected" : ""}>${t("交易台 ", "Desk ") + letters[k]} · ${p.intent.side ? t("卖方", "Sell") : t("买方", "Buy")}</option>`).join("")}</select>` : ""}
      ${file || issue ? `<button id="original" class="btn">${source}</button>` : ""}
      <button class="btn" id="loadDesk">${t("打开单方凭证", "Open desk proof")}</button>
      <input id="deskInput" type="file" accept=".json" hidden>
@@ -123,39 +123,39 @@ export function deskReader({ root, t, samples, source, prior = {}, remember = ()
         <div class="owner">${t("签署方", "Signed by")} · ${data.side ? t("卖方", "Seller") : t("买方", "Buyer")} · ${chosen}</div>
         <div class="ownerKey">${short(data.owner)}</div>
         <div class="payRow">
-          <div><span>${t("授权支付", "Authorized debit")}</span><b>${data.side ? btc : usd} <em>${data.side ? "tBTC" : "tUSDC"}</em></b></div>
-          <div><span>${t("授权收取", "Authorized credit")}</span><b>${data.side ? usd : btc} <em>${data.side ? "tUSDC" : "tBTC"}</em></b></div>
+          <div><span>${t("应付（已授权）", "Authorized debit")}</span><b>${data.side ? btc : usd} <em>${data.side ? "tBTC" : "tUSDC"}</em></b></div>
+          <div><span>${t("应收（已授权）", "Authorized credit")}</span><b>${data.side ? usd : btc} <em>${data.side ? "tUSDC" : "tBTC"}</em></b></div>
         </div>
         <div class="ticketfoot"><div><span>${t("批次指纹", "Batch fingerprint")}</span><code>${short(data.batchHash)}</code></div><div class="strips" aria-hidden="true">${checksum
           .slice(2, 50)
           .split("")
           .map((v) => `<i style="width:${1 + (parseInt(v, 16) % 4)}px"></i>`)
           .join("")}</div></div>
-        ${test ? `<div class="testTag">${t("原件预览 · 正在测试副本", "Original shown · Testing a copy")}</div>` : ""}
+        ${test ? `<div class="testTag">${t("此处显示原件 · 仅修改副本", "Original shown · Testing a copy")}</div>` : ""}
        </div>`
-           : `<div class="blankPaper">${mark}<b>${t("未能验证此文件", "Unverified document")}</b><span>${t("不展示未经验证的签署人和金额。", "Signer and amounts are hidden until verification succeeds.")}</span></div>`
+           : `<div class="blankPaper">${mark}<b>${t("文件未通过核验", "Unverified document")}</b><span>${t("核验通过后才会显示签名方及收付金额。", "Signer and amounts are hidden until verification succeeds.")}</span></div>`
        }
-       <div class="ticketActions"><div><b>${valid ? t("可单独交给核验人", "Ready for independent review") : t("导出已停用", "Export disabled")}</b>
+       <div class="ticketActions"><div><b>${valid ? t("可交由他人独立核验", "Ready for independent review") : t("导出已停用", "Export disabled")}</b>
        <small>${valid ? money(text.length / 1024, 2) + " KiB · " + t("仅含一方明细", "One desk disclosed") : t("仅可导出通过核验的凭证", "Only verified documents can be exported")}</small></div>
        <button id="saveDesk" class="primary" ${valid ? "" : "disabled"}>${t("导出单方凭证", "Save proof")}</button></div>
        <div class="disclosure">
-        <div><b>${t("可见", "Shared")}</b><p>${t("本方地址、委托、确切收付、签名、额度证明，批次总量、成交价与其他方摘要。", "One desk’s address, order, transfers, signatures and proof, plus batch volume, price and peer digests.")}</p></div>
-        <div><b>${t("未附带", "Omitted")}</b><p>${t("其他方地址、订单及签名，所有私有额度、随机盐与私钥。汇总信息仍可能用于推断。", "Other desks’ addresses, orders and signatures, all caps, salts and keys. Aggregates can still reveal information.")}</p></div>
+        <div><b>${t("可见", "Shared")}</b><p>${t("本方地址、订单、收付金额、签名和限额证明，以及整批成交量、成交价和其他交易台的记录摘要。", "One desk’s address, order, transfers, signatures and proof, plus batch volume, price and peer digests.")}</p></div>
+        <div><b>${t("未披露", "Omitted")}</b><p>${t("其他交易台的地址、订单和签名，以及各方的成交额上限、随机盐值和私钥。仍可能从汇总数据推断部分信息。", "Other desks’ addresses, orders and signatures, all caps, salts and keys. Aggregates can still reveal information.")}</p></div>
        </div>
        ${valid ? `<details class="proofData"><summary>${t("查看凭证原文", "Inspect JSON")}</summary><pre id="deskText"></pre></details>` : ""}
      </section>
      <section class="review">
       <div class="between panelHead"><h2>${t("离线核验", "Offline checks")}</h2><span class="mono">${passed.length} / 6</span></div>
-      <div class="resultBand ${valid ? "good" : "bad"}" id="deskResult" role="status"><b>${valid ? t("授权与证明一致", "Authorization verified") : t("拒绝此凭证", "Proof rejected")}</b>
+      <div class="resultBand ${valid ? "good" : "bad"}" id="deskResult" role="status"><b>${valid ? t("授权核验通过", "Authorization verified") : t("凭证未通过核验", "Proof rejected")}</b>
         <p>${
           valid
             ? t(
-                "仅验证本方授权和额度证明。交割是否完成，须另行复验完整回执。",
+                "此处仅核验本方授权和限额证明。要确认整批交易是否完成结算，还需复验完整回执。",
                 "Verifies this authorization and limit proof. Full execution requires the complete receipt.",
               )
             : test === "payment"
               ? t(
-                  "副本收付额增加 0.000001 tUSDC，原分配签名无法通过。",
+                  "副本中的金额增加了 0.000001 tUSDC，与原签名对应的分配方案不符。",
                   "Added 0.000001 tUSDC to a copy. The signature no longer matches.",
                 )
               : test === "proof"
@@ -165,11 +165,11 @@ export function deskReader({ root, t, samples, source, prior = {}, remember = ()
                   )
                 : test === "peer"
                   ? t(
-                      "替换一项其他方的证据摘要后，无法还原原批次的证据根。",
+                      "替换另一交易台的证据摘要后，重算的证据根与原批次不符。",
                       "Replacing one peer digest changed the evidence root.",
                     )
                   : t(
-                      "请使用同版本单方 JSON，最大 32 KiB。",
+                      "请选择同版本导出的单方凭证（JSON），大小不超过 32 KiB。",
                       "Use a desk proof from this build, up to 32 KiB.",
                     )
         }</p></div>
@@ -183,8 +183,8 @@ export function deskReader({ root, t, samples, source, prior = {}, remember = ()
          .join("")}</div>
        ${
          data
-           ? `<div class="tests"><h3>${t("质疑这份凭证", "Challenge the proof")}</h3>
-         <p>${t("在副本上改一处数据，观察哪一步拒绝。", "Change one field in a copy and see which check fails.")}</p>
+           ? `<div class="tests"><h3>${t("测试篡改检测", "Challenge the proof")}</h3>
+         <p>${t("改动副本中的一项数据，看看哪一步核验会失败。", "Change one field in a copy and see which check fails.")}</p>
          <div>${[
             ["payment", t("改金额", "Amount")],
            ["proof", t("改证明", "Proof")],
@@ -198,7 +198,7 @@ export function deskReader({ root, t, samples, source, prior = {}, remember = ()
           ${test ? `<button id="restore" class="btn">${t("还原", "Restore")}</button>` : ""}</div></div>`
            : ""
        }
-       <small class="deskDisclaimer">${t("测试资产 · 自报额度 · 仅核对签署时的历史记录。不能据此确认机构身份、信用或真实资金。", "Test assets and self-declared limits. This historical record does not establish identity, credit or live balances.")}</small>
+       <small class="deskDisclaimer">${t("本记录使用测试资产，成交额上限由各方自行设定。核验签名时的记录无法确认各方的真实身份、资信或账户余额。", "Test assets and self-declared limits. This historical record does not establish identity, credit or live balances.")}</small>
      </section>
     </div>`
     if (valid) find("deskText").textContent = text
