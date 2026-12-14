@@ -1,0 +1,4 @@
+*.zkey binary
+*.mp4 binary
+*.png binary
+*.circom text eol=lf

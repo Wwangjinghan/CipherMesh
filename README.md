@@ -1,6 +1,16 @@
 # CipherMesh
 
-**Product preview** · [Build the offline allocation demo](preview/README.md) or open [the founder walkthrough](preview/brief.html) locally. The demo replays synthetic batches and checks temporary signatures without connecting a wallet.
+**Clearing Studio** · [Download the offline kit](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [Watch the 29-second demo](studio/showcase/CipherMesh-demo.mp4) · [Build and verify](studio/README.md) · [Sample receipt](studio/showcase/CipherMesh-receipt.json)
+
+Six desks, ten token transfers, one failed final payment. Replay the rollback,
+restore the missing satoshi of approval and verify the whole batch in a fresh
+local EVM. The interactive sandbox uses temporary keys and test assets.
+Unzip the kit and open `brief.html` in Edge or Chrome. Select English for the pilot brief.
+
+![CipherMesh Clearing Studio](studio/showcase/start.png)
+
+The [original allocation preview](preview/README.md) is retained for comparison.
+The sections below describe the wider CipherMesh runtime.
 
 > CipherMesh is a private negotiation and verifiable execution runtime for
 > independently authorized economic agents.

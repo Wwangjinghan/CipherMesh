@@ -1,5 +1,13 @@
 # CipherMesh
 
+**批量交割工作台**　[下载离线包](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [29 秒实录](studio/showcase/CipherMesh-demo.mp4) · [本地构建](studio/README.md) · [同批次凭证](studio/showcase/CipherMesh-receipt.json)
+
+六方交割，最后一笔少授权一聪。回放此前九次转账如何撤销，再补足授权、完成交割并独立复验。演示使用本地 EVM、临时密钥和测试资产。解压离线包，打开 `brief.html` 即可开始。
+
+在 `studio` 目录用 Node 24 运行 `npm ci` 和 `npm run build`，用浏览器打开 `dist/CipherMesh.html`。选择「一键演示」或编辑订单。使用「独立复验」打开实录配套的 JSON。工作台使用单独的 Groth16 额度电路，下面介绍完整项目。
+
+![交割工作台](studio/showcase/start.png)
+
 > CipherMesh 是一套面向高约束金融任务的可验证、隐私感知多 Agent 协作与模拟执行系统。
 
 项目展示 Research、Quant、Risk 异质 Agent 如何通过结构化 Artifact、最小 Tool 权限、受限 Supervisor、持久化 HITL、隔离 ZK Worker、撮合和幂等执行组成可审计闭环。
