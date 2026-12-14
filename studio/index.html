@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; worker-src blob:; img-src data:">
-<title>CipherMesh — Clearing Studio</title>
+<title>Clearing Studio — CipherMesh</title>
 <style>/*CSS*/</style>
 </head><body>
 <header><div class="wrap bar">
-<div class="brand"><svg width="34" height="36" viewBox="0 0 36 36" fill="none" stroke-width="4.6"><path d="M30 12 18 5 5 12.5V24L18 31 30 24" stroke="currentColor"/><path d="M12 16 18 12.5 28 18 18 23.5 12 20" stroke="#009672"/></svg>CipherMesh</div>
-<nav id="nav"></nav><div class="env"><i></i> LOCAL EVM <span>31337</span></div>
+<div class="brand"><svg class="mark" viewBox="0 0 42 36" aria-hidden="true" fill="currentColor"><path d="M0 18 11 1H33L29.5 6.4H14L6.5 18 14 29.6H29.5L33 35H11Z"/><path d="M10.6 18 16 9.6H40.5L37 15H19L17.1 18 19 21H37L40.5 26.4H16Z"/></svg>CipherMesh</div>
+<nav id="nav"></nav><div class="env"><i></i>Local EVM <span>31337</span></div>
 <button class="icon" id="lang"></button><button class="icon" id="help" aria-label="About">?</button>
 </div></header>
 <main class="wrap">
@@ -16,19 +16,16 @@
 <div class="head"><div class="line"><h1 id="title"></h1><span class="badge" id="demo"></span></div>
 <div class="line" id="tools"></div></div>
 <div class="grid">
-<div class="hero" id="hero">
-<div class="herohead"><div><div class="eyebrow" id="notional"></div><div id="number"></div></div><div id="pair"></div></div>
-<div class="routing" id="routing">
-<canvas id="mesh"></canvas>
-<div class="desks" id="buys"></div>
-<div class="desks" id="sells"></div>
-<div id="hub"><svg viewBox="0 0 36 36" fill="none" stroke-width="3.5"><path d="M30 12 18 5 5 12.5V24L18 31 30 24" stroke="white"/><path d="M12 16 18 12.5 28 18 18 23.5 12 20" stroke="#90ffe5"/></svg></div>
-</div>
+<section class="market">
 <div class="metrics" id="metrics"></div>
+<div class="hero" id="hero">
+<div id="chartMenu" class="between"></div>
+<div id="plot"></div>
 </div>
+</section>
 <aside id="rail"></aside>
-</div>
 <article><div class="tablehead"><div class="line" id="tabs"></div><div id="tabletools" class="line"></div></div><div class="scroll" id="table"></div></article>
+</div>
 </section>
 <section id="verify" hidden></section>
 <footer id="footer"></footer>

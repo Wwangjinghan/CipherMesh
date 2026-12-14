@@ -30,7 +30,7 @@ if (fs.existsSync("app.mjs")) {
     .replace("/*CSS*/", () => fs.readFileSync("style.css", "utf8"))
     .replace("/*JS*/", () => outputFiles[0].text)
   const packages = new Set([
-    "@fontsource-variable/manrope",
+    "@fontsource-variable/inter",
     "@fontsource/ibm-plex-mono",
     "circomlib",
     "@openzeppelin/contracts",
@@ -68,9 +68,9 @@ if (fs.existsSync("app.mjs")) {
     "dist/CipherMesh.html",
     html
       .replace(
-        "MANROPE",
+        "INTERFONT",
         fs.readFileSync(
-          "node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2",
+          "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
           "base64",
         ),
       )

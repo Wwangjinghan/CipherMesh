@@ -1,5 +1,6 @@
+import filmReceipt from "./showcase/CipherMesh-receipt.json"
 import { prepare, audit, validate, preview } from "./round.mjs"
-import { sizeMesh } from "./mesh.mjs"
+import { drawBook } from "./chart.mjs"
 const $ = (id) => document.getElementById(id)
 const paths = {
   play: "M6 4 20 12 6 20Z",
@@ -53,8 +54,9 @@ const presets = [
     [1, 8, 670],
   ],
 ]
-let en = false,
-  screen = 0,
+let view = 0,
+  en = new URLSearchParams(location.search).get("lang") === "en",
+  screen = location.hash === "#verify" ? 1 : 0,
   preset = 0,
   book,
   quote,
@@ -142,7 +144,7 @@ function header() {
   $("lang").textContent = t("EN", "中")
   set(
     "nav",
-    [t("结算工作台", "Clearing room"), t("独立复验", "Verify a receipt")]
+    [t("交割工作台", "Clearing Studio"), t("凭证复验", "Verify receipt")]
       .map((s, i) => action("view:" + i, s, screen === i ? "active" : "", busy))
       .join(""),
   )
@@ -150,14 +152,14 @@ function header() {
   $("verify").hidden = !screen
   set(
     "footer",
-    `<span>${t("本地测试资产 · 单设备模拟多方 · 私有额度使用开发参数证明 · 无真实资金转移", "Test assets · One device simulates all desks · Development proof parameters · No real funds")}</span>${action("help", t("原理与边界", "How this works") + " ↗", "")}`,
+    `<span>${t("本地测试资产 · 单设备模拟多方 · 私有额度使用开发参数证明 · 无真实资金转移", "Test assets · One device simulates all desks · Development proof parameters · No real funds")}</span>${action("help", t("工作台说明", "About this sandbox"), "")}`,
   )
 }
 function render() {
   header()
   if (screen) return renderAudit()
-  set("title", t("批量交割", "Batch settlement"))
-  set("demo", t("离线沙盒", "SANDBOX"))
+  set("title", "tBTC <span>/</span> tUSDC")
+  set("demo", t("模拟交割", "Sandbox"))
   set(
     "tools",
     `<select id="scenario" aria-label="Scenario" ${busy ? "disabled" : ""}>${presetNames()
@@ -171,53 +173,49 @@ function render() {
         ? action("stop", t("暂停演示", "Pause tour"), "btn dark")
         : action(
             "auto",
-            icon("play") + t("一键演示", "Run live demo"),
+            icon("play") + t("演示全流程", "Run demo"),
             "btn dark",
             busy || blocked() >= 0 || !quote.volume,
           )),
   )
   $("scenario").onchange = (e) => loadPreset(Number(e.target.value))
-  set("notional", getStep("settle") ? t("已交割金额", "Settled notional") : t("撮合金额", "Matched notional"))
-  const value = usd(quote.price * quote.volume)
-  set("number", value + "<span>tUSDC</span>")
-  set(
-    "pair",
-    "tBTC / tUSDC" +
-      (getStep("short") && !busy
-        ? action("trace:short", icon("play") + t("回放回滚", "Replay failure"), "traceBtn")
-        : "<b>" +
-          (getStep("settle") ? "✓ SETTLED" : busy ? "● RUNNING" : round ? "● SIGNING" : "● PREVIEW") +
-          "</b>"),
-  )
-  for (const s of [0, 1]) {
-    set(
-      s ? "sells" : "buys",
-      quote.rows
-        .map((row, i) =>
-          row.side === s
-            ? `<button class="desk" data-go="desk:${i}" data-p="${row.fill / (quote.volume || 1)}" aria-label="${side(row)} ${tag(i)} ${base(row.fill)} tBTC">
-      <span><em class="dot"></em>${side(row)} ${tag(i)}</span>${signed.includes(i) ? "✓ " : ""}${pretty(row.fill / 1e8, 4)}</button>`
-            : "",
-        )
-        .join(""),
-    )
-  }
+
   const demand = book.filter((o) => !o.side).reduce((s, o) => s + o.qty, 0)
   set(
     "metrics",
     [
-      [t("交割量 · tBTC", "Volume · tBTC"), base(quote.volume)],
-      [t("统一价格", "Price · tUSDC"), quote.price ? pretty(quote.price * 100) : "—"],
-      [t("买方满足率", "Buy fill"), pretty((quote.volume * 100) / demand, 1) + "%"],
-      [t("交割明细", "Fill legs"), quote.legs.length + t(" 笔", " legs")],
+      [t("统一成交价", "Clearing price"), quote.price ? pretty(quote.price * 100) : "—", "tUSDC"],
+      [
+        getStep("settle") ? t("已交割金额", "Settled notional") : t("撮合金额", "Matched notional"),
+        usd(quote.price * quote.volume),
+        "tUSDC",
+      ],
+      [t("成交数量", "Volume"), base(quote.volume), "tBTC"],
+      [t("买方成交率", "Bid fill"), pretty((quote.volume * 100) / demand, 2) + "%", ""],
     ]
-      .map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`)
+      .map(
+        ([title, value, unit]) =>
+          "<div><small>" + title + "</small><b>" + value + " <em>" + unit + "</em></b></div>",
+      )
       .join(""),
+  )
+  set(
+    "chartMenu",
+    '<div class="chartTabs">' +
+      [t("订单深度", "Order depth"), t("成交分配", "Allocations")]
+        .map((label, i) => action("graph:" + i, label, view === i ? "chosen" : ""))
+        .join("") +
+      '</div><div class="legend"><span class="buy">' +
+      t("买方", "Bids") +
+      '</span><span class="sell">' +
+      t("卖方", "Asks") +
+      "</span> tBTC</div>",
   )
   rail()
   renderTable()
-  sizeMesh(busy ? "busy" : blocked() >= 0 || !quote.volume ? "blocked" : getStep("settle") ? "settle" : last)
+  drawBook(quote, view, en)
 }
+
 function rail() {
   const n = book.length,
     fault = blocked(),
@@ -225,20 +223,12 @@ function rail() {
     ran = getStep("replay")
   const stage = !quote.volume ? 0 : !round ? 1 : !signedAll() ? 2 : !settled ? 3 : 4
   const labels = [
-    [t("订单撮合", "Match orders"), t(n + " 方意向 · 按比例分配", n + " desks · Pro-rata fills")],
-    [
-      t("私有额度证明", "Prove private limits"),
-      t("已验证 ", "Verified ") + checked.length + " / " + n + " · Groth16",
-    ],
-    [
-      t("逐方授权", "Approve allocations"),
-      t("已签署 ", "Signed ") + signed.length + " / " + n + " · EIP-712",
-    ],
+    [t("撮合", "Matching"), t(n + " 方意向 · 按比例分配", n + " desks · Pro-rata fills")],
+    [t("额度证明", "Limit proofs"), "" + checked.length + " / " + n + " · Groth16"],
+    [t("逐方授权", "Authorizations"), "" + signed.length + " / " + n + " · EIP-712"],
     [
       t("原子交割", "Atomic settlement"),
-      settled
-        ? short(settled.receipt.hash)
-        : t("本地合约 · 同时交付两种资产", "Both test assets in one transaction"),
+      settled ? short(settled.receipt.hash) : t("等待全体授权", "All signatures required"),
     ],
   ]
   let desc = t(
@@ -246,7 +236,7 @@ function rail() {
     "Each desk proves its notional fits its private limit, then approves the exact transfer.",
   )
   let type = "",
-    ctas = action("prove", t("生成并验证证明", "Prove & verify limits") + icon("arrow"), "primary", busy)
+    ctas = action("prove", t("生成并验证证明", "Prove & verify limits"), "primary", busy)
   if (!quote.volume || fault >= 0) {
     type = "bad"
     desc = !quote.volume
@@ -298,26 +288,13 @@ function rail() {
       action("alter", t("多扣 1 单位", "Alter debit"), "btn", busy || getStep("alter")) +
       action("short", t("末笔少授权", "Fail final leg"), "btn", busy || getStep("short")) +
       "</div>" +
-      action("settle", t("执行原子交割", "Settle atomically") + icon("arrow"), "primary", busy)
+      action("settle", t("执行原子交割", "Settle atomically"), "primary", busy)
   } else if (round) {
     desc = t(
-      "选择任一机构，核对收付并单独签名。未签齐时无法交割。",
-      "Open a desk to review its payment. Settlement needs every signature.",
+      "在订单表中选择交易方，核对收付并签名。所有人确认后才能交割。",
+      "Select a desk in the book to review its payment. Settlement needs every signature.",
     )
-    ctas =
-      '<div class="vote">' +
-      book
-        .map((_, i) =>
-          action(
-            "desk:" + i,
-            tag(i) + (signed.includes(i) ? " ✓" : " ↗"),
-            signed.includes(i) ? "good" : "",
-            busy,
-          ),
-        )
-        .join("") +
-      "</div>" +
-      action("all", t("模拟其余各方签名", "Sign remaining desks") + icon("arrow"), "primary", busy)
+    ctas = action("all", t("模拟剩余各方签署", "Sign remaining desks"), "primary", busy)
   }
   if (error) {
     desc = error
@@ -328,19 +305,89 @@ function rail() {
     desc = pending
     type = ""
   }
+
+  const currentLabel = error
+    ? t("中断", "Stopped")
+    : fault >= 0 || !quote.volume
+      ? t("需调整", "Review")
+      : settled
+        ? t("已交割", "Settled")
+        : busy
+          ? t("执行中", "In progress")
+          : t("待处理", "Pending")
+  const orders = quote.rows
+    .map(
+      (r, i) =>
+        '<button class="orderRow" data-go="desk:' +
+        i +
+        '" ' +
+        (busy ? "disabled" : "") +
+        '><span class="' +
+        (r.side ? "sell" : "buy") +
+        '">' +
+        tag(i) +
+        "　" +
+        side(r) +
+        "</span><b>" +
+        base(r.fill) +
+        "</b><span>" +
+        (signed.includes(i)
+          ? "✓"
+          : r.quote > book[i].ceiling
+            ? t("超额", "Over cap")
+            : checked.includes(i)
+              ? t("待签署", "Review")
+              : t("核对", "Review")) +
+        "</span></button>",
+    )
+    .join("")
   set(
     "rail",
-    `<div class="between"><h2>${t("交割流程", "Settlement flow")}</h2><span class="mono">${stage} / 4</span></div>
-    <div class="rail">${labels
-      .map(
-        ([a, b], i) => `<div class="stage ${stage > i ? "done" : stage === i ? "current" : "future"}">
-    <span class="step">${stage > i ? "✓" : "0" + (i + 1)}</span><div><b>${a}</b><p>${b}</p></div>
-    ${i === 0 ? action("edit", t("编辑", "Edit"), "", busy) : i === 1 && round ? action("proofs", t("查看", "Inspect"), "", busy) : i === 3 && settled ? action("tx:settle", t("回执", "Receipt"), "", busy) : ""}</div>`,
-      )
-      .join("")}</div>
-    ${msg(desc, type)}${ctas.startsWith('<div class="vote"') ? ctas.replace("</div>", "</div><div class=actions>") + "</div>" : '<div class="actions">' + ctas + "</div>"}`,
+    '<div class="between panelHead"><h2>' +
+      t("交割指令", "Settlement ticket") +
+      '</h2><span class="state">' +
+      currentLabel +
+      "</span></div>" +
+      '<div class="rail">' +
+      labels
+        .map(
+          ([a, b], i) =>
+            '<div class="stage ' +
+            (stage > i ? "done" : stage === i ? "current" : "future") +
+            '"><span class="step">' +
+            (stage > i ? "✓" : "") +
+            "</span><div><b>" +
+            a +
+            "</b><p>" +
+            b +
+            "</p></div>" +
+            (i === 0
+              ? action("edit", t("编辑", "Edit"), "", busy)
+              : i === 1 && round
+                ? action("proofs", t("查看", "Inspect"), "", busy)
+                : i === 3 && settled
+                  ? action("tx:settle", t("回执", "Receipt"), "", busy)
+                  : "") +
+            "</div>",
+        )
+        .join("") +
+      "</div>" +
+      msg(desc, type) +
+      '<div class="actions">' +
+      ctas +
+      "</div>" +
+      '<div class="between reviewHead"><h3>' +
+      t("逐方核对", "Desk review") +
+      "</h3><small>" +
+      t("分配量", "Allocation") +
+      " · tBTC</small></div>" +
+      orders +
+      (getStep("short")
+        ? action("trace:short", icon("play") + t("回放整批回滚", "Replay rollback"), "traceBtn", busy)
+        : ""),
   )
 }
+
 function renderTable() {
   set(
     "tabs",
@@ -376,7 +423,7 @@ function renderTable() {
                     ? t("已验证", "Proved")
                     : t("预览", "Preview")
           return [
-            badge(o, i),
+            action("desk:" + i, badge(o, i), "participant", busy),
             base(o.qty),
             pretty(o.limit * 100),
             base(o.fill),
@@ -387,7 +434,7 @@ function renderTable() {
               '">' +
               txt +
               "</span>",
-            action("desk:" + i, t("详情", "Details") + icon("up"), "", busy),
+            action("desk:" + i, t("详情", "Details"), "", busy),
           ]
         }),
       ),
@@ -432,7 +479,7 @@ function renderTable() {
             pretty(r.gas),
             r.status ? r.innerTransfers : 0,
             (r.trace.length ? action("trace:" + mode, t("回放　", "Replay　"), "", busy) : "") +
-              action("tx:" + mode, t("查看", "Inspect") + icon("up"), ""),
+              action("tx:" + mode, t("查看", "Inspect"), ""),
           ]),
         ),
       )
@@ -446,10 +493,7 @@ function renderTable() {
     )
 }
 function modal(title, body) {
-  set(
-    "dialog",
-    '<div class="between"><h2>' + title + "</h2>" + action("close", "×", "icon") + "</div>" + body,
-  )
+  set("dialog", '<div class="between"><h2>' + title + "</h2>" + action("close", "×", "icon") + "</div>" + body)
   if (!$("dialog").open) $("dialog").showModal()
 }
 function inspect(o) {
@@ -501,7 +545,7 @@ function edit(init = true) {
   const buys = draft.filter((x) => !x[0]).length,
     sells = draft.length - buys
   modal(
-    t("编辑交易意向", "Edit order book"),
+    t("编辑订单", "Edit orders"),
     '<p class="intro">' +
       t(
         "每方设置 tBTC 数量、限价和不写入凭证的 tUSDC 额度。修改后需要重新授权。",
@@ -541,7 +585,7 @@ function edit(init = true) {
       "</div>" +
       '<div class="actions">' +
       action("close", t("取消", "Cancel")) +
-      action("apply", t("重新撮合", "Recalculate") + icon("arrow"), "primary") +
+      action("apply", t("重新撮合", "Recalculate"), "primary") +
       "</div>",
   )
 }
@@ -553,7 +597,7 @@ function collect() {
         !input.value ||
         !input.checkValidity() ||
         !Number.isFinite(input.valueAsNumber) ||
-        !/^\d+(\.\d{1,8})?$/.test(input.value)
+        (j === 0 && Math.abs(input.valueAsNumber * 1e8 - Math.round(input.valueAsNumber * 1e8)) > 0.00001)
       ) {
         $("validation").textContent = t(
           "请检查 " + tag(i) + " 的输入。",
@@ -620,37 +664,37 @@ function about() {
     (en
       ? [
           [
-            "01 · What is real?",
+            "What is real?",
             "Fresh keys sign the exact V2 intent and allocation. EthereumJS executes signed transactions against the compiled Solidity contracts, including two test tokens. No public network is used.",
           ],
           [
-            "02 · What stays private?",
+            "What stays private?",
             "A Groth16 circuit checks that the quote notional fits a salted, self-declared ceiling. The session operator sees the ceilings. They and the salts are excluded from exports. Orders, counterparties and amounts remain visible.",
           ],
           [
-            "03 · Who verifies?",
+            "Who verifies?",
             "A separate Solidity verifier runs locally before a test signer issues the permit. V2 trusts that signer. This is a new budget circuit with local development parameters, not the repository’s EZKL model.",
           ],
           [
-            "04 · Limits",
+            "Limits",
             "This is a single-device simulation with independent temporary keys, one local clock and a fresh VM per batch. A file demonstrates consistency, not an external identity, credit, funds, or public finality. Use the same HTML build to verify it.",
           ],
         ]
       : [
           [
-            "01 · 哪些是实际执行的？",
+            "哪些是实际执行的？",
             "每方生成独立临时密钥，签署 V2 意向和确切分配。EthereumJS 在本地运行签名交易，执行仓库的 Solidity 结算合约和两份测试代币合约。",
           ],
           [
-            "02 · 什么保持私有？",
+            "什么保持私有？",
             "Groth16 电路证明成交额未超过本方承诺的额度。额度由本方自报，本机操作员可见。额度和随机盐不会写入凭证。订单、地址和成交额在凭证里可见。",
           ],
           [
-            "03 · 谁验证证明？",
+            "谁验证证明？",
             "独立 Solidity 验证器在签发测试许可前逐份验算。V2 信任许可签发者。此处使用新建的私有额度电路和本地开发参数，未调用原有 EZKL 模型。",
           ],
           [
-            "04 · 边界",
+            "边界",
             "所有角色均在同一设备模拟。每批使用新的虚拟机和固定的本地批次时间。凭证支持同版本重算，不证明机构身份、资信、真实余额或公链终局性。",
           ],
         ]
@@ -664,10 +708,7 @@ function progress(type, count, index) {
   if (type === "verified") checked.push(index)
   pending =
     type === "vm"
-      ? t(
-          "正在本地部署测试代币、验证器和结算合约…",
-          "Deploying the tokens, verifier and settlement contract…",
-        )
+      ? t("正在本地部署测试代币、验证器和结算合约…", "Deploying the tokens, verifier and settlement contract…")
       : t(
           "正在验证 " + tag(index) + " 的私有额度 · " + (count + 1) + " / " + book.length,
           "Checking desk " + tag(index) + " · " + (count + 1) + " / " + book.length,
@@ -742,7 +783,10 @@ function renderAudit() {
       ) +
       '</p><div class="drop" id="drop"><input id="file" hidden type="file" accept=".json">' +
       action("open", icon("file") + t("选择凭证", "Open receipt"), "primary", busy) +
-      (finished ? action("verify", t("复验当前批次", "Use current batch"), "btn", busy) : "") +
+      (finished
+        ? action("verify", t("复验当前批次", "Use current batch"), "btn", busy)
+        : "") +
+      action("sample", t("使用实录凭证", "Use filmed receipt"), "btn", busy) +
       "</div>" +
       (auditText ? msg(auditText, busy ? "" : auditOk ? "success" : "bad") : "") +
       (auditOk && !busy
@@ -814,6 +858,7 @@ async function verify(packet) {
 async function handle(key) {
   const [k, v] = key.split(":"),
     i = Number(v)
+  if (k === "sample" && !busy) return verify(filmReceipt)
   if (k === "close") return $("dialog").close()
   if (k === "help") return about()
   if (k === "stop") {
@@ -825,6 +870,13 @@ async function handle(key) {
   if (k === "exitTrace") return closeTrace()
   if (k === "pauseTrace") return traceState.toggle()
   if (k === "frame") return traceState.seek(i)
+  if (k === "graph") {
+    if (!traceState) {
+      view = i
+      render()
+    }
+    return
+  }
   if (k === "tab") {
     tab = i
     renderTable()

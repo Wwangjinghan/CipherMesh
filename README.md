@@ -1,6 +1,6 @@
 # CipherMesh
 
-**Clearing Studio** · [Download the offline kit](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [Watch the 29-second demo](studio/showcase/CipherMesh-demo.mp4) · [Build and verify](studio/README.md) · [Sample receipt](studio/showcase/CipherMesh-receipt.json)
+**Clearing Studio** · [Download the offline kit](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [Watch the 32-second demo](studio/showcase/CipherMesh-demo.mp4) · [Build and verify](studio/README.md) · [Sample receipt](studio/showcase/CipherMesh-receipt.json)
 
 Six desks, ten token transfers, one failed final payment. Replay the rollback,
 restore the missing satoshi of approval and verify the whole batch in a fresh
