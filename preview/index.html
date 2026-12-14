@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>CipherMesh · Allocation lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1016;color:#edf3f6;font:15px/1.5 system-ui,"Microsoft Yahei",sans-serif;--m:#71efd1;--l:#baa6ff;--line:#293641;--sub:#a3b3c1}
+main,header{width:min(1120px,92%);margin:auto}header,.row,.actions,.controls,nav{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{height:76px;border-bottom:1px solid var(--line)}strong{font-size:21px;letter-spacing:-.7px;display:flex;align-items:center;gap:10px}
+button,select{font:inherit;font-size:14px;color:inherit;border:1px solid #364653;background:#141f29;border-radius:8px;padding:10px 15px;cursor:pointer}
+button:hover,select:hover{border-color:var(--m)}button:disabled{opacity:.45;cursor:default}button.primary{background:var(--m);color:#062620;font-weight:700}
+small,.mono,output{font:12px/1.6 ui-monospace,Consolas,monospace;letter-spacing:.06em;color:var(--sub)}nav small,output,.mint{color:var(--m)}
+h1{font-size:clamp(29px,4vw,48px);line-height:1.18;letter-spacing:-.04em;margin:32px 0 10px}p{margin:0;color:var(--sub)}section{margin:24px 0 16px;border:1px solid var(--line);border-radius:16px;background:#101923;overflow:hidden}
+.controls{justify-content:flex-start;padding:16px 24px;border-bottom:1px solid var(--line);flex-wrap:wrap}label{display:flex;align-items:center;gap:14px}output{font-size:15px;min-width:75px}input{accent-color:var(--m);width:180px;cursor:pointer}#reset{margin-left:auto}
+.flow{display:grid;grid-template-columns:1fr 2.25fr 1fr;align-items:center;padding:25px 28px;background:radial-gradient(ellipse at center,#18343970,transparent 65%),radial-gradient(#34434e80 .8px,transparent .8px) 0 0/16px 16px}
+.desk{padding:10px 0}.desk b{display:block;font-size:22px;font-weight:600}.desk small{letter-spacing:0}.desk+.desk{margin-top:18px}.right{text-align:right}.right .mono{color:var(--l)}
+.map{display:grid;place-items:center}.map>*{grid-area:1/1}.map svg{width:100%;height:192px}.core{background:#101d25;border:1px solid #4a827c;padding:14px 24px;border-radius:14px;text-align:center;box-shadow:0 0 30px #08131b}
+.core b{display:block;font-size:29px;letter-spacing:-1px}.stats{border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(3,1fr);padding:16px 0}.stats div{padding:0 26px}.stats div+div{border-left:1px solid var(--line)}.stats b{display:block;font-size:22px;font-weight:500}
+.actions{border:1px solid var(--line);padding:20px 24px;border-radius:14px;background:#101923;flex-wrap:wrap}.actions p,footer{font-size:13px}.actions b{font-size:17px}.bad{color:#ffad90}footer{color:var(--sub);padding:16px 2px 36px}summary{cursor:pointer;margin:6px 0;color:#deebf3}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}
+@media(max-width:780px){header{height:64px}nav{gap:8px}nav small{font-size:10px}strong{font-size:17px}button,select{padding:8px}input{width:112px}.flow{grid-template-columns:1fr 1fr;padding:12px 16px}.map{grid-column:1/3;grid-row:2}.map svg{height:110px}.desk+.desk{margin:0}.stats div{padding:0 8px}.stats b{font-size:16px}.controls,.actions{padding:14px;gap:10px}.row{flex-wrap:wrap;gap:8px}small{font-size:11px}}
+</style></head>
+<body><header><strong><svg width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="#71efd1" stroke-width="2"><path d="M16 2 30 10 30 24 16 32 2 24 2 10Z M2 10 16 18 30 10 M16 18V32 M9 6 23 14V28 M9 28V14L23 6"/></svg>CipherMesh</strong>
+<nav><small id="mode"></small><button id="lang">中文</button></nav></header>
+<main><h1 id="headline"></h1><p id="lead"></p>
+<section><div class="controls"><label><span id="supply"></span><input type="range" id="size" min="1" max="12" value="8"><output id="amount"></output></label>
+<label><span id="ask"></span><select id="price"><option value="640">64,000</option><option value="670">67,000</option></select></label><button id="reset"></button></div>
+<div class="flow"><div><div id="desk0" class="desk"></div><div id="desk1" class="desk"></div></div>
+<div class="map"><svg viewBox="0 0 500 200" preserveAspectRatio="none" fill="none" aria-hidden="true">
+<defs><linearGradient id="g"><stop stop-color="#65efce"/><stop offset="1" stop-color="#b69aff"/></linearGradient></defs>
+<g stroke="url(#g)" opacity=".5" id="lines"><path d="M0 44 C140 44 100 100 245 100 S395 100 500 100"/><path d="M0 156 C140 156 100 100 245 100 S395 100 500 100"/></g>
+<g stroke="white" opacity=".75" stroke-dasharray="3 7"><path d="M0 44 C140 44 100 100 245 100 H500"/><path d="M0 156 C140 156 100 100 245 100"/></g></svg>
+<div class="core"><small id="clear"></small><b id="rate"></b><small>tUSDC / tBTC</small></div></div><div class="desk right" id="desk2"></div></div>
+<div class="stats"><div><small id="vol"></small><b id="volume"></b></div><div><small id="value"></small><b id="total"></b></div><div><small id="remaining"></small><b id="left"></b></div></div></section>
+<div class="actions"><div role="status"><b id="status"></b><p id="reason"></p></div><div class="row"><button id="sign" class="primary"></button><button id="change"></button><button id="save"></button></div></div>
+<footer><details><summary id="inspect"></summary><pre id="record"></pre></details><span id="scope"></span></footer></main>
+<!-- Ethers license
+/*LICENSE*/
+-->
+<script>/*LIB*/
+</script><script>const data=/*DATA*/;
+/*APP*/</script></body></html>

@@ -1,5 +1,7 @@
 # CipherMesh
 
+**Product preview** · [Build the offline allocation demo](preview/README.md) or open [the founder walkthrough](preview/brief.html) locally. The demo replays synthetic batches and checks temporary signatures without connecting a wallet.
+
 > CipherMesh is a private negotiation and verifiable execution runtime for
 > independently authorized economic agents.
 
