@@ -25,11 +25,12 @@ const keyId = keccak256(JSON.parse(fs.readFileSync("build/Verifier.json")).bytec
 fs.writeFileSync("build/desk-spec.json", JSON.stringify({ schema, keyId }))
 await build({
   ...base,
-  entryPoints: ["check.mjs"],
+  entryPoints: ["check.mjs", "experiment-test.mjs"],
   platform: "node",
   format: "esm",
   packages: "external",
-  outfile: "dist/check.mjs",
+  outdir: "dist",
+  outExtension: { ".js": ".mjs" },
 })
 execFileSync(
   process.execPath,
@@ -69,7 +70,10 @@ for (const reader of [false, true]) {
   const html = shell
     .replace(
       "/*CSS*/",
-      () => fs.readFileSync("style.css", "utf8") + fs.readFileSync("workspaces.css", "utf8"),
+      () =>
+        fs.readFileSync("style.css", "utf8") +
+        fs.readFileSync("workspaces.css", "utf8") +
+        (reader ? "" : fs.readFileSync("experiment.css", "utf8")),
     )
     .replace("/*JS*/", () => outputFiles[0].text)
   const packages = new Set([

@@ -2,6 +2,10 @@
 
 **清算工作台**　[下载离线包](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [32 秒风控推演](studio/showcase/CipherMesh-challenge.mp4) · [回滚实录](studio/showcase/CipherMesh-demo.mp4) · [本地构建](studio/README.md) · [评审记录](studio/REVIEW.zh-CN.md)
 
+**结算实验**　打开离线包里的 `CipherMesh.html`，选择「结算实验」。指定第 1 至第 10 笔中的任一笔，运行新批次。检查该笔转账时可用授权不足一个最小单位会发生什么。可下载现场生成的完整回执，在另一份工作台中独立复验。
+
+![六方结算实验](studio/showcase/experiment.png)
+
 六个交易台已撮合 24 tBTC，签名前其中一方调低了成交额上限。工作台可试算多达 100 种委托量，供各方比较收付金额的变化，再决定是否采纳方案。独立核验器可检查[单方凭证](studio/showcase/CipherMesh-case.desk.json)，工作台可复验[推演完整回执](studio/showcase/CipherMesh-case.json)。另一个批次演示最后一笔转账的授权额度差一聪时，前九笔转账如何全部回滚，配有[回滚完整回执](studio/showcase/CipherMesh-receipt.json)。
 
 解压离线包后打开 `brief.html`。如需从源码构建，在 `studio` 目录用 Node 24 运行 `npm ci` 和 `npm run build`，打开 `dist/CipherMesh.html` 或 `dist/CipherMesh-Verify.html`。演示使用本地 EVM、临时密钥、测试资产与独立的 Groth16 限额证明电路。下文介绍完整项目。

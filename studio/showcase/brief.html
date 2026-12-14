@@ -20,9 +20,9 @@ html[lang=en] [lang=zh-CN],html[lang=zh-CN] [lang=en]{display:none}
 <header><strong><svg viewBox="0 0 42 36" aria-hidden="true"><path d="M0 18 11 1H33L29.5 6.4H14L6.5 18 14 29.6H29.5L33 35H11Z"/><path d="M10.6 18 16 9.6H40.5L37 15H19L17.1 18 19 21H37L40.5 26.4H16Z"/></svg>CipherMesh</strong>
 <button onclick="const root=document.documentElement;root.lang=root.lang==='en'?'zh-CN':'en';document.title=root.lang==='en'?'CipherMesh · Pilot brief':'CipherMesh · 试点简介'"><span lang="zh-CN">English</span><span lang="en">中文</span></button></header>
 <div lang="zh-CN">
-<h1>六个交易台，一次结算。<br><em>谁授权了最后一笔转账？</em></h1>
-<p class="lede">交易代理达成初步意向后，运营团队还要应对成交限额变化、核对各方授权、处理结算失败。通过 CipherMesh，各交易台可以分别签名确认收付金额，核验人也可以只查看其中一方的凭证。</p>
-<div class="actions"><a href="CipherMesh-challenge.mp4">观看 32 秒推演</a><a href="CipherMesh.html#lab">试算不同限额</a><a href="CipherMesh.html">打开工作台</a></div>
+<h1>独立授权，原子结算。<br><em>哪一笔失败，由你决定。</em></h1>
+<p class="lede">六个交易台，十笔转账。指定一笔转账，让它在执行时恰好缺少一个最小单位的授权额度。重新执行这批交易，核对失败、重试和重复提交后的每一笔余额变化。</p>
+<div class="actions"><a href="CipherMesh.html#experiment">运行结算实验</a><a href="CipherMesh-challenge.mp4">观看 32 秒推演</a><a href="CipherMesh.html#lab">试算不同限额</a><a href="CipherMesh.html">打开工作台</a></div>
 <section>
 <article><div><b>24 tBTC</b><small>推演后的成交量</small></div>
 <div><h2>将交易台 A 的成交额上限设为原应付金额的 75%</h2><p>100 种委托量中有 64 种符合条件。将 A 的委托量从 12 调至 7.68 tBTC，另外两个买方承接差额，整批仍成交 24 tBTC。再试 50%，看看成交量怎样变化。采纳方案后，各方都要重新签名。</p>
@@ -31,15 +31,15 @@ html[lang=en] [lang=zh-CN],html[lang=zh-CN] [lang=en]{display:none}
 <div><h2>单独核验交易台 A 的授权和限额证明</h2><p>离线核验器内置了此次推演中交易台 A 的凭证。将副本中的应付金额增加 0.000001 tUSDC，核验器会发现分配方案与签名不符。还原后，可再替换一项证据摘要进行测试。要确认整批交易是否完成结算，还需复验完整回执。</p>
 <a href="CipherMesh-Verify.html">打开离线核验器</a><a href="CipherMesh-case.desk.json" download>下载 A 的凭证</a></div></article>
 <article><div><b>9 → 0</b><small>回滚后生效的转账笔数</small></div>
-<div><h2>另一批交易中，最后一笔转账的授权额度差一聪</h2><p>前九笔转账在合约内部先后执行。第十笔失败后，前九笔全部回滚。补足授权额度后，十笔转账在同一笔交易中完成结算。再次提交同一批交易时，合约会拒绝重复结算。</p>
+<div><h2>九笔已执行，零笔生效</h2><p>前九笔转账在合约内部先后执行。第十笔转账的授权额度只差 0.00000001 tBTC，前九笔全部回滚。补足授权额度后，十笔转账在同一笔交易中完成结算。再次提交同一批交易时，合约会拒绝重复结算。</p>
 <a href="CipherMesh-demo.mp4">观看回滚实录</a><a href="CipherMesh-receipt.json" download>回滚示例的完整回执</a><code>0x608734a7…9fdd39</code></div></article>
 </section>
 <div class="pilot"><div><h2>试点合作</h2><p>我们希望与两家场外交易平台开展四周试点，用脱敏数据模拟历史批次。对比现有流程和工作台的核对耗时、返工次数和预设异常的检出率，邀请合作方工程师独立复验，再讨论付费集成。</p></div><div><h2>验证边界</h2><p>演示在单台设备上运行，使用临时密钥、测试资产和开发用证明参数。各方自行设定的成交额上限在本机可见。完整回执含所有订单和签名。两种凭证均不含成交额上限、随机盐值或私钥。结算许可由受信任的测试签名方签发，不涉及真实身份核验或公链结算。</p></div></div>
 </div>
 <div lang="en">
-<h1>Six desks. One batch.<br><em>Who approved the last transfer?</em></h1>
-<p class="lede">After agents agree on a trade, operations teams still have to handle changing limits, collect approvals and reconcile failures. Each CipherMesh desk signs its exact payment. A reviewer can check just one desk.</p>
-<div class="actions"><a href="CipherMesh-challenge.mp4">Watch the 32s scenario</a><a href="CipherMesh.html?lang=en#lab">Change a limit</a><a href="CipherMesh.html?lang=en">Open the studio</a></div>
+<h1>Sign separately. Settle as one.<br><em>Choose where the batch fails.</em></h1>
+<p class="lede">Six desks and ten transfers. Pick a transfer and leave its allowance one token unit short. Re-execute the batch and reconcile every balance after failure, retry and duplicate submission.</p>
+<div class="actions"><a href="CipherMesh.html?lang=en#experiment">Run the experiment</a><a href="CipherMesh-challenge.mp4">Watch the 32s scenario</a><a href="CipherMesh.html?lang=en#lab">Change a limit</a><a href="CipherMesh.html?lang=en">Open the studio</a></div>
 <section>
 <article><div><b>24 tBTC</b><small>Volume retained</small></div>
 <div><h2>Cap A at 75% of its original payment</h2><p>64 of 100 candidate sizes pass. Reduce A’s order from 12 to 7.68 tBTC and the other two buyers absorb the difference. All 24 tBTC still clear. Try 50% next. Each desk must sign the revised allocation.</p>

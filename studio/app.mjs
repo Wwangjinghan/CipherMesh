@@ -1,3 +1,4 @@
+import { experimentPanel } from "./experiment-ui.mjs"
 import filmReceipt from "./showcase/CipherMesh-receipt.json"
 import { prepare, audit, validate, preview } from "./round.mjs"
 import { drawBook } from "./chart.mjs"
@@ -5,8 +6,8 @@ import { scenario, showScenario } from "./scenario.mjs"
 import { approvePlan, template, parseOrders } from "./planner.mjs"
 import { deskReader, downloadFile } from "./desk-ui.mjs"
 import examples from "./build/samples.json"
-const screens = ["studio", "verify", "scenarioPane", "proofPane"]
-const routes = ["studio", "verify", "lab", "deskProof"]
+const screens = ["studio", "verify", "scenarioPane", "proofPane", "experimentPane"]
+const routes = ["studio", "verify", "lab", "deskProof", "experiment"]
 const $ = (id) => document.getElementById(id)
 const paths = {
   play: "M6 4 20 12 6 20Z",
@@ -60,6 +61,15 @@ const presets = [
     [1, 8, 670],
   ],
 ]
+// Only prefill the unsigned scenario slider. No URL can trigger a signature or change the order book.
+let initialLimit = Number(new URLSearchParams(location.search).get("limitPct"))
+if (location.hash !== "#lab" || !Number.isInteger(initialLimit) || initialLimit < 10 || initialLimit > 100)
+  initialLimit = null
+let refreshExperiment
+const inlineExperiment =
+  location.hash === "#experiment" &&
+  new URLSearchParams(location.search).get("embed") === "lab" &&
+  parent !== window
 let view = 0,
   en = new URLSearchParams(location.search).get("lang") === "en",
   screen = Math.max(0, routes.indexOf(location.hash.slice(1))),
@@ -176,6 +186,7 @@ function header() {
     [
       [0, t("清算工作台", "Clearing Studio")],
       [2, t("风控推演", "Scenarios")],
+      [4, t("结算实验", "Settlement lab")],
       [3, t("单方凭证", "Desk proof")],
       [1, t("整批复验", "Verify receipt")],
     ]
@@ -201,6 +212,12 @@ function render() {
   releasePanel?.()
   releasePanel = null
   header()
+  if (screen === 4) {
+    document.title = t("结算实验 · CipherMesh", "Settlement lab · CipherMesh")
+    if (refreshExperiment) refreshExperiment()
+    else refreshExperiment = experimentPanel($("experimentPane"), filmReceipt, t, !inlineExperiment)
+    return
+  }
   if (screen === 1) return renderAudit()
   if (screen === 2) return renderPlan()
   if (screen === 3) {
@@ -585,6 +602,10 @@ function renderPlan() {
         rows.findIndex((r) => r.fill > 0),
       )
     plan = scenario(rows, book, index)
+    if (initialLimit && preset === 0 && !round && index === 0) {
+      plan.cap = Math.floor((rows[0].quote * initialLimit) / 100e6)
+    }
+    initialLimit = null
   }
   releasePanel = showScenario({
     state: plan,
@@ -894,7 +915,10 @@ async function prove() {
   render()
 }
 async function vote(i) {
-  pending = t("正在为交易台 " + tag(i) + " 签署分配方案并授权转账…", "Signing and approving desk " + tag(i) + "…")
+  pending = t(
+    "正在为交易台 " + tag(i) + " 签署分配方案并授权转账…",
+    "Signing and approving desk " + tag(i) + "…",
+  )
   rail()
   await tick(20)
   await round.vote(i)
@@ -964,7 +988,16 @@ function renderAudit() {
             [t("Groth16 证明数", "Groth16"), uploaded.proofs.length],
             [t("签名总数", "Signatures"), uploaded.signatures.length],
             [t("重算交易", "Transactions"), uploaded.receipts.length],
-            [t("合约调用", "Batch calls"), uploaded.steps.map((k) => steps()[k]).join(" · ")],
+            [
+              t("合约调用", "Batch calls"),
+              uploaded.steps
+                .map((k) =>
+                  k.startsWith("short-")
+                    ? t("授权不足 · 第 " + k.slice(6) + " 笔", "Short allowance at " + k.slice(6))
+                    : steps()[k],
+                )
+                .join(" · "),
+            ],
           ]) +
           '<div class="line auditControls">' +
           action("extract", t("提取单方凭证", "Extract desk proof"), "primary") +
@@ -1014,10 +1047,11 @@ async function verify(packet) {
     })
     uploaded = packet
     auditOk = true
-    auditText = () => t(
-      "复验通过。所有证明、签名、交易回执和余额均与重新执行的结果一致。",
-      "Verified. Proofs, signatures, receipts and token balances match the reconstructed run.",
-    )
+    auditText = () =>
+      t(
+        "复验通过。所有证明、签名、交易回执和余额均与重新执行的结果一致。",
+        "Verified. Proofs, signatures, receipts and token balances match the reconstructed run.",
+      )
   } catch (e) {
     auditText = () =>
       t(
@@ -1155,7 +1189,8 @@ async function handle(key) {
     } else if (steps()[k]) await run(k)
   } catch (e) {
     console.error(e)
-    error = () => t("执行未完成，未生成有效结算凭证。请重建批次。", "Execution interrupted. Rebuild this batch.")
+    error = () =>
+      t("执行未完成，未生成有效结算凭证。请重建批次。", "Execution interrupted. Rebuild this batch.")
   } finally {
     busy = false
     auto = false
@@ -1236,7 +1271,9 @@ function showTrace(mode, guided = false) {
       $("trace").classList.toggle("fail", fail)
       set(
         "trace",
-        '<div class="between"><span class="eyebrow">' + t("EVM 调用记录", "EVM TRACE") + '　/　' +
+        '<div class="between"><span class="eyebrow">' +
+          t("EVM 调用记录", "EVM TRACE") +
+          "　/　" +
           short(receipt.hash) +
           "</span>" +
           action("exitTrace", guided ? t("跳过回放", "Skip") : t("关闭回放", "Close"), "") +
@@ -1268,7 +1305,9 @@ function showTrace(mode, guided = false) {
             .join("") +
           '</div><div class="controls">' +
           action("pauseTrace", state.timer ? "Ⅱ" : icon("play"), "") +
-          '<input aria-label="' + t("回放进度", "Trace") + '" id="seek" type="range" min="0" max="' +
+          '<input aria-label="' +
+          t("回放进度", "Trace") +
+          '" id="seek" type="range" min="0" max="' +
           (n + 1) +
           '" value="' +
           f +
@@ -1306,6 +1345,24 @@ function showTrace(mode, guided = false) {
     }
     state.toggle()
   })
+}
+if (inlineExperiment) {
+  document.documentElement.classList.add("embed-experiment")
+  const same = location.protocol === "file:" ? "*" : location.origin
+  // The only inbound instruction is display language. No data, scripts, or transaction requests.
+  window.addEventListener("message", (event) => {
+    if (event.source !== parent || event.origin !== location.origin) return
+    const locale = event.data?.ciphermeshLocale
+    if (!["zh", "en"].includes(locale) || en === (locale === "en")) return
+    en = locale === "en"
+    render()
+  })
+  new ResizeObserver(() => {
+    parent.postMessage(
+      { ciphermeshHeight: Math.ceil($("experimentPane").getBoundingClientRect().height) },
+      same,
+    )
+  }).observe($("experimentPane"))
 }
 loadPreset(0)
 if (screen)

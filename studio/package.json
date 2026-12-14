@@ -25,6 +25,7 @@
     "build": "node setup.mjs && node build.mjs",
     "test": "node dist/check.mjs && node dist/check.mjs showcase/CipherMesh-receipt.json && node invariants.mjs",
     "smoke": "node smoke.mjs && node journey.mjs",
+    "test:experiments": "node dist/experiment-test.mjs",
     "audit": "node dist/check.mjs"
   }
 }

@@ -316,16 +316,40 @@ export async function prepare(book, progress = () => {}, tape = null, session = 
     }
     return sig
   }
+  // A fill pays quote first, then delivers base. A desk can pay several times.
+  // Set its allowance to the cumulative amount through the requested transfer
+  // minus ONE atom of the paying token. Earlier calls must still succeed.
+  function faultAt(n) {
+    const fill = fills[Math.floor((n - 1) / 2)]
+    const quote = n % 2 === 1
+    const field = quote ? "buyIntentId" : "sellIntentId"
+    const payer = ordered.find((r) => r.id === fill[field])
+    const due = fills
+      .slice(0, fill.fillIndex + 1)
+      .reduce(
+        (sum, item) =>
+          sum + (item[field] === payer.id ? (quote ? item.quoteAmountAtoms : item.quantityBaseAtoms) : 0),
+        0,
+      )
+    return { token: quote ? usd : btc, owner: payer.owner, due, full: quote ? payer.quote : payer.fill }
+  }
   async function execute(mode) {
+    const count = fills.length * 2
+    const n =
+      mode === "short"
+        ? count
+        : typeof mode === "string" && /^short-[1-9][0-9]?$/.test(mode)
+          ? Number(mode.slice(6))
+          : 0
     check(
       args &&
         packet.steps.length < 8 &&
         !packet.steps.includes(mode) &&
-        (settled ? mode === "replay" : ["short", "alter", "settle"].includes(mode)),
+        (settled ? mode === "replay" : mode === "alter" || mode === "settle" || range(n, 1, count)),
       "PHASE",
     )
-    const last = ordered.find((r) => r.id === result.legs.at(-1).sell)
-    if (mode === "short") await btc.tx(last.owner, "approve", [house.to, last.fill - 1])
+    const fault = n ? faultAt(n) : null
+    if (fault) await fault.token.tx(fault.owner, "approve", [house.to, fault.due - 1])
     const before = await vm.snapshot(desks)
     const candidate = structuredClone(args)
     if (mode === "alter") candidate[6][ordered.findIndex((r) => !r.side && r.fill)].quoteDebitAtoms++
@@ -338,7 +362,7 @@ export async function prepare(book, progress = () => {}, tape = null, session = 
       settle: null,
     }
     check(
-      receipt.reason === expected[mode] && receipt.status === Number(mode === "settle"),
+      receipt.reason === expected[fault ? "short" : mode] && receipt.status === Number(mode === "settle"),
       "UNEXPECTED " + String(receipt.reason),
     )
     if (mode === "settle") {
@@ -358,12 +382,17 @@ export async function prepare(book, progress = () => {}, tape = null, session = 
       settled = true
     } else {
       check(eq(before, after) && receipt.logs.length === 0, "ROLLBACK")
-      if (mode === "short") {
+      if (fault) {
+        const end = receipt.trace.at(-1)
         check(
-          receipt.innerTransfers === 2 * fills.length - 1 && receipt.trace.at(-1).ok === false,
+          receipt.innerTransfers === n - 1 &&
+            receipt.trace.length === n &&
+            end.ok === false &&
+            end.from === fault.owner &&
+            end.asset === (n % 2 ? "tUSDC" : "tBTC"),
           "TRANSFER_TRACE",
         )
-        await btc.tx(last.owner, "approve", [house.to, last.fill])
+        await fault.token.tx(fault.owner, "approve", [house.to, fault.full])
       }
     }
     check(Number(await house.read("batchStatus", [batchId])) === Number(settled), "STATUS")

@@ -13,6 +13,19 @@ The [offline kit](showcase/CipherMesh-Studio.zip) opens from `brief.html`. For a
 
 Switch between **Order depth** and the [allocation view](showcase/allocation.png) to see how the same orders clear. Hover over the depth chart to inspect the volume at a price. In the allocation view, each ribbon connects a matched buyer and seller, and its width represents the filled quantity. The [settlement view](showcase/end.png) shows the result of a separate interactive run.
 
+## Pick a failure point
+
+Open **Settlement lab** in the studio or use `CipherMesh.html?lang=en#experiment`. The initial example is the recorded rollback. Choosing a position only moves the input. **Run fresh batch** creates a separate experiment using local keys, proofs and a new EVM. The ten numbered controls inspect the transfer calls in the selected attempt.
+
+The lab samples ephemeral identity sets before signing until the six fixed orders produce five fills, with a maximum of 32 attempts. This keeps the ten transfer positions available. The counterparties and call order may change from one session to another. The recorded sample is never overwritten.
+
+1. The V2 contract transfers quote and then base for each fill. At position `n`, the studio approves the payer's cumulative debit through that call less one atom. This works when one payer appears several times. A quote atom is 0.000001 tUSDC and a base atom is 0.00000001 tBTC.
+2. The failed transaction must make exactly `n - 1` successful nested transfers. The outer revert must leave token balances and allowances unchanged relative to the pre-call snapshot, with no retained logs.
+3. A separate approval restores the full amount. Settlement must reconcile all balances. Resubmitting must fail before any transfer.
+4. **Re-execute** checks the entire history in a new VM. After verification, choose A through F and save one desk’s proof. Studio checks the batch hash, owner and six verification steps before export. Drop the proof into the standalone reader. **Save full receipt** includes all six simulated orders, signatures and execution data. Use **Verify receipt** to inspect that file in a second copy of Studio.
+
+The receipt uses `short-N` for a selected transfer. The original `short` action still means the final transfer. The verifier reconstructs the allowance from the fills. It rejects invalid positions and inconsistent histories.
+
 ## Rehearse a limit change
 
 Open **Scenarios**. With six simulated desks, cap A at 75% of its original payment. 64 of 100 sizes pass. Reducing A’s order from 12 to 7.68 tBTC keeps total volume at 24 tBTC. At 50%, the best tested volume is 22.8 tBTC. These are results for this synthetic book only.
@@ -58,6 +71,7 @@ npm run audit -- showcase/CipherMesh-case.json
 npm run audit -- showcase/CipherMesh-case.desk.json
 npm test
 npm run smoke
+npm run test:experiments
 python parity.py
 ```
 

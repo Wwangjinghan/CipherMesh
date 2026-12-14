@@ -2,6 +2,10 @@
 
 **Clearing Studio** · [Download the offline kit](https://raw.githubusercontent.com/Wwangjinghan/CipherMesh/product/investor-preview/studio/showcase/CipherMesh-Studio.zip) · [32-second scenario](studio/showcase/CipherMesh-challenge.mp4) · [Atomic rollback](studio/showcase/CipherMesh-demo.mp4) · [Build and verify](studio/README.md)
 
+**Settlement lab** · Pick any of ten transfers and leave its allowance one token atom short. Run the signed batch on a local EVM, reconcile the rollback and retry, and download the receipt for independent verification. Open the offline kit and choose **Run the experiment**.
+
+![Six-desk settlement lab](studio/showcase/experiment.png)
+
 Six desks agree on a batch. One cuts its limit before signing. How much can still clear? Change the limit, compare up to 100 order sizes, then review the revised allocations before each simulated desk signs. Verify [one desk’s proof](studio/showcase/CipherMesh-case.desk.json) offline or replay the [entire batch](studio/showcase/CipherMesh-case.json) in a fresh local EVM.
 
 Unzip the kit and open `brief.html` in Edge or Chrome. Choose English for the pilot brief. The interactive sandbox uses ephemeral keys and test assets. The separate rollback film has its [own receipt](studio/showcase/CipherMesh-receipt.json).
